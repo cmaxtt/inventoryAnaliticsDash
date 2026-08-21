@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="InventoryDashboard.csproj" />
+  <Project Path="InventoryDashboard.Tests/InventoryDashboard.Tests.csproj" />
+</Solution>

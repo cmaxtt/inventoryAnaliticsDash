@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1b2a">
+  <title>Park View Drugs — Inventory &amp; Sales Intelligence</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">PV</div>
+        <div><strong>Park View Drugs</strong><span>Inventory &amp; Sales Intelligence</span></div>
+      </div>
+      <nav aria-label="Report sections">
+        <button class="nav-item active" data-view="overview"><span>01</span>Executive overview</button>
+        <button class="nav-item" data-view="sales"><span>02</span>Sales &amp; velocity</button>
+        <button class="nav-item" data-view="departments"><span>03</span>Department performance</button>
+        <button class="nav-item" data-view="replenishment"><span>04</span>Replenishment plan</button>
+        <button class="nav-item" data-view="pobuilder"><span>05</span>Supplier PO generator</button>
+        <button class="nav-item" data-view="deadstock"><span>06</span>Dead stock &amp; capital</button>
+        <button class="nav-item" data-view="expiry"><span>07</span>Expiry risk</button>
+        <button class="nav-item" data-view="exceptions"><span>08</span>Inventory exceptions</button>
+        <button class="nav-item" data-view="cyclecount"><span>09</span>Cycle count sheet</button>
+      </nav>
+      <div class="sidebar-note">
+        <span class="eyebrow">Data Intelligence</span>
+        <p>Real-time QOH valuation, 30/90-day sales velocity, supplier electronic PO generation, and stock run-out forecasting.</p>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div>
+          <span class="eyebrow">Enterprise analytics platform</span>
+          <h1 id="pageTitle">Executive overview</h1>
+          <p id="reportMeta" class="report-meta">Connecting to inventory data…</p>
+        </div>
+        <div class="top-actions">
+          <span id="connectionStatus" class="status-pill loading"><i></i>Connecting</span>
+          <button id="settingsBtn" class="button secondary"><span aria-hidden="true">⚙</span> Database settings</button>
+          <button id="exportBtn" class="button secondary"><span aria-hidden="true">⤓</span> Export CSV</button>
+          <button id="refreshBtn" class="button primary"><span aria-hidden="true">↻</span> Refresh data</button>
+        </div>
+      </header>
+
+      <div id="warningBanner" class="notice warning" hidden></div>
+      <div id="errorBanner" class="notice error" role="alert" hidden></div>
+
+      <!-- VIEW 1: EXECUTIVE OVERVIEW -->
+      <section id="overview" class="view active" aria-labelledby="pageTitle">
+        <div id="kpiGrid" class="kpi-grid skeleton-grid" aria-live="polite"></div>
+        <div class="two-column">
+          <article class="panel decision-panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">Management brief</span><h2>What needs attention now</h2></div>
+              <span class="live-badge">Live analysis</span>
+            </div>
+            <div id="managementBrief" class="brief-list skeleton-block"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">Revenue &amp; Capital</span><h2>Department breakdown</h2></div>
+            </div>
+            <div class="chart-tabs">
+              <button class="chart-tab active" data-chart="cost">Capital (Cost)</button>
+              <button class="chart-tab" data-chart="sales">30-Day Sales</button>
+            </div>
+            <div id="departmentChart" class="bar-chart skeleton-block"></div>
+          </article>
+        </div>
+        <article class="panel trend-panel">
+          <div class="panel-heading">
+            <div><span class="eyebrow">Historical control</span><h2>Inventory and risk trends</h2></div>
+            <span id="trendMeta" class="report-meta">Building daily history</span>
+          </div>
+          <div id="trendGrid" class="trend-grid" aria-live="polite"></div>
+        </article>
+        <article class="panel expiry-quality-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Pharmacy controls</span><h2>Expiry-date data quality</h2></div>
+            <p>Expiry risk is calculated only from valid future dates.</p>
+          </div>
+          <div id="expiryQualityCallout" class="inline-callout" role="status"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-heading">
+            <div><span class="eyebrow">Control centre</span><h2>Inventory health &amp; risk matrix</h2></div>
+          </div>
+          <div id="healthGrid" class="health-grid skeleton-grid"></div>
+        </article>
+      </section>
+
+      <!-- VIEW 2: SALES & VELOCITY -->
+      <section id="sales" class="view">
+        <div id="salesSummary" class="summary-strip"></div>
+        <article class="panel table-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Demand Intelligence</span><h2>Sales velocity &amp; stock run-out cover</h2></div>
+            <div class="filters">
+              <label><span class="sr-only">Search products</span><input id="salesSearch" type="search" placeholder="Search code, product, barcode"></label>
+              <label><span class="sr-only">Filter by department</span><select id="salesDepartment"><option value="">All departments</option></select></label>
+              <label><span class="sr-only">Filter by ABC</span><select id="salesAbc"><option value="">All ABC classes</option><option value="A">Class A (Top 80%)</option><option value="B">Class B (Next 15%)</option><option value="C">Class C (Bottom 5%)</option></select></label>
+              <label><span class="sr-only">Filter by Cover</span><select id="salesCover"><option value="">All velocity statuses</option><option value="CRITICAL_OUT">Critical Stockout</option><option value="RUNOUT_RISK">Run-out Risk (≤7d)</option><option value="LOW_COVER">Low Cover (8-14d)</option><option value="OPTIMAL">Optimal Cover</option><option value="OVERSTOCKED">Overstocked (>90d)</option><option value="DEAD_STOCK">Dead Stock (0 sales)</option></select></label>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table id="salesTable" class="data-table">
+              <thead>
+                <tr>
+                  <th data-sort="AbcClass" class="sortable">ABC</th>
+                  <th data-sort="VelocityStatus" class="sortable">Cover status</th>
+                  <th data-sort="ProductCode" class="sortable">Code</th>
+                  <th data-sort="ProductName" class="sortable">Product</th>
+                  <th data-sort="Department" class="sortable">Department</th>
+                  <th data-sort="QOH" class="number sortable">On hand</th>
+                  <th data-sort="UnitsSold30" class="number sortable">30d Units</th>
+                  <th data-sort="Revenue30" class="number sortable">30d Sales</th>
+                  <th data-sort="GrossProfit30" class="number sortable">30d Margin</th>
+                  <th data-sort="DailyVelocity" class="number sortable">Daily run-rate</th>
+                  <th data-sort="DaysOfCover" class="number sortable">Days cover</th>
+                  <th data-sort="CostValue" class="number sortable">Cost value</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="table-pagination" id="salesPagination"></div>
+        </article>
+      </section>
+
+      <!-- VIEW 3: DEPARTMENT PERFORMANCE -->
+      <section id="departments" class="view">
+        <article id="departmentPanel" class="panel table-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Portfolio view</span><h2>Department valuation, sales &amp; risk</h2></div>
+            <p>Compares inventory investment against 30-day realized sales volume and gross profit. Click any department to drill down.</p>
+          </div>
+          <div class="table-scroll">
+            <table id="departmentTable" class="data-table">
+              <thead>
+                <tr>
+                  <th data-sort="Department" class="sortable">Department</th>
+                  <th data-sort="Products" class="number sortable">Products</th>
+                  <th data-sort="UnitsOnHand" class="number sortable">Units</th>
+                  <th data-sort="CostValue" class="number sortable">Cost value</th>
+                  <th data-sort="RetailValue" class="number sortable">Retail value</th>
+                  <th data-sort="GrossMargin" class="number sortable">Potential margin</th>
+                  <th data-sort="SalesRevenue30" class="number sortable">30d Sales</th>
+                  <th data-sort="SalesProfit30" class="number sortable">30d Profit</th>
+                  <th data-sort="NegativeItems" class="number sortable">Exceptions</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div id="departmentCount" class="table-pagination"></div>
+        </article>
+
+        <article id="drilldownPanel" class="panel table-panel" hidden>
+          <div class="panel-heading responsive-heading">
+            <div>
+              <button id="drilldownBackBtn" class="button secondary">← All departments</button>
+              <span class="eyebrow">Item detail</span><h2 id="drilldownTitle">Department items</h2>
+            </div>
+            <div class="filters">
+              <label><span class="sr-only">Search department items</span><input id="drilldownSearch" type="search" placeholder="Search code or product"></label>
+            </div>
+          </div>
+          <div id="drilldownSummary" class="summary-strip"></div>
+          <div class="table-scroll">
+            <table id="drilldownTable" class="data-table">
+              <thead>
+                <tr>
+                  <th data-sort="AbcClass" class="sortable">ABC</th>
+                  <th data-sort="Status" class="sortable">Status</th>
+                  <th data-sort="ProductCode" class="sortable">Code</th>
+                  <th data-sort="ProductName" class="sortable">Product</th>
+                  <th data-sort="QOH" class="number sortable">On hand</th>
+                  <th data-sort="MinStock" class="number sortable">Min</th>
+                  <th data-sort="DailyVelocity" class="number sortable">Daily sold</th>
+                  <th data-sort="DaysOfCoverIncludingOnOrder" class="number sortable">Cover incl. PO</th>
+                  <th data-sort="ProjectedStockoutDate" class="sortable">Projected stock-out</th>
+                  <th data-sort="UnitCost" class="number sortable">Unit cost</th>
+                  <th data-sort="UnitRetail" class="number sortable">Unit retail</th>
+                  <th data-sort="CostValue" class="number sortable">Cost value</th>
+                  <th data-sort="Revenue30" class="number sortable">30d Sales</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="table-pagination" id="drilldownPagination"></div>
+        </article>
+      </section>
+
+      <!-- VIEW 4: REPLENISHMENT PLAN -->
+      <section id="replenishment" class="view">
+        <div id="replenishmentSummary" class="summary-strip"></div>
+        <article class="panel table-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Demand-Aware Purchasing</span><h2>Suggested replenishment plan</h2></div>
+            <div class="filters">
+              <label><span class="sr-only">Search products</span><input id="reorderSearch" type="search" placeholder="Search code or product"></label>
+              <label><span class="sr-only">Filter by department</span><select id="reorderDepartment"><option value="">All departments</option></select></label>
+              <label><span class="sr-only">Filter by ABC</span><select id="reorderAbc"><option value="">All ABC classes</option><option value="A">Class A only</option><option value="B">Class B only</option><option value="C">Class C only</option></select></label>
+            </div>
+          </div>
+          <p class="method-note">Combines POS minimum-stock thresholds with actual daily sales run-rates to recommend purchase quantities.</p>
+          <div class="table-scroll">
+            <table id="reorderTable" class="data-table">
+              <thead>
+                <tr>
+                  <th data-sort="VelocityStatus" class="sortable">Urgency</th>
+                  <th data-sort="AbcClass" class="sortable">ABC</th>
+                  <th data-sort="ProductCode" class="sortable">Code</th>
+                  <th data-sort="ProductName" class="sortable">Product</th>
+                  <th data-sort="Department" class="sortable">Department</th>
+                  <th data-sort="QOH" class="number sortable">On hand</th>
+                  <th data-sort="MinStock" class="number sortable">Min</th>
+                  <th data-sort="DailyVelocity" class="number sortable">Daily sold</th>
+                  <th data-sort="DaysOfCoverIncludingOnOrder" class="number sortable">Cover incl. PO</th>
+                  <th data-sort="ProjectedStockoutDate" class="sortable">Projected stock-out</th>
+                  <th data-sort="RecommendedOrderQty" class="number sortable">Recommended qty</th>
+                  <th data-sort="RecommendedOrderCost" class="number sortable">Investment</th>
+                  <th data-sort="RecommendedOrderQty" class="number sortable">Retail opportunity</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="table-pagination" id="reorderPagination"></div>
+        </article>
+      </section>
+
+      <!-- VIEW 5: SUPPLIER PURCHASE ORDER GENERATOR (NEW!) -->
+      <section id="pobuilder" class="view">
+        <div class="panel no-print">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Purchasing &amp; Supply Chain</span><h2>Supplier purchase order (PO) generator</h2></div>
+            <div class="top-actions">
+              <button id="exportPoCsvBtn" class="button secondary"><span aria-hidden="true">⤓</span> Export PO CSV</button>
+              <button id="savePoDraftBtn" class="button secondary"><span aria-hidden="true">▣</span> Save draft</button>
+              <button id="approvePoBtn" class="button secondary"><span aria-hidden="true">✓</span> Approve draft</button>
+              <button id="printPoBtn" class="button primary"><span aria-hidden="true">🖨</span> Print official PO</button>
+            </div>
+          </div>
+          <div class="filters">
+            <label><span>Select Vendor:</span><select id="poVendorSelect"><option value="">All Suppliers</option></select></label>
+            <label><span>Department:</span><select id="poDeptSelect"><option value="">All Departments</option></select></label>
+            <label><span>Search:</span><input id="poSearch" type="search" placeholder="Search product or code"></label>
+            <label class="checkbox-label"><input type="checkbox" id="poPackRounding" checked><span>Round order up to pack multiples</span></label>
+            <label><span>View:</span><select id="poSelectionView"><option value="all">All items</option><option value="selected">Selected items</option><option value="unselected">Unselected items</option></select></label>
+            <button id="poToggleSelectionBtn" type="button" class="button secondary">Select all visible</button>
+            <button id="poSortSelectedBtn" type="button" class="button secondary">Selected first</button>
+          </div>
+        </div>
+
+        <div id="poLifecycleStatus" class="po-lifecycle-status" role="status" aria-live="polite">No local purchase-order draft saved.</div>
+        <div id="poSummaryStrip" class="summary-strip"></div>
+        <div id="poExpiryCallout" class="inline-callout" role="status" hidden></div>
+
+        <article class="panel table-panel print-sheet" id="poPrintArea">
+          <div class="print-header po-print-header">
+            <div class="print-brand">
+              <strong>PARK VIEW DRUGS</strong>
+              <span>OFFICIAL PURCHASE ORDER</span>
+            </div>
+            <div class="po-meta-box">
+              <div class="po-meta-col">
+                <div><strong>BUYER / DELIVERY:</strong></div>
+                <div>Park View Drugs Ltd.</div>
+                <div>Esperance Main Road, Trinidad</div>
+                <div>Tel: (868) 652-3784</div>
+              </div>
+              <div class="po-meta-col">
+                <div><strong>SUPPLIER / VENDOR:</strong></div>
+                <div id="poPrintVendorName">All Vendors</div>
+                <div id="poPrintVendorContact"></div>
+                <div id="poPrintVendorPhone"></div>
+                <div id="poPrintVendorEmail"></div>
+              </div>
+              <div class="po-meta-col">
+                <div><strong>PO Ref:</strong> <span id="poPrintRefNo"></span></div>
+                <div><strong>Date:</strong> <span id="poPrintDate"></span></div>
+                <div><strong>Payment Terms:</strong> Net 30 Days</div>
+                <div><strong>Currency:</strong> <span id="poPrintCurrency">TTD</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table id="poTable" class="data-table print-table">
+              <thead>
+                <tr>
+                  <th style="width:55px">Include</th>
+                  <th data-sort="ProductCode" class="sortable" style="width:70px">Code</th>
+                  <th data-sort="Barcode" class="sortable" style="width:120px">Barcode</th>
+                  <th data-sort="ProductName" class="sortable">Product Description</th>
+                  <th data-sort="Department" class="sortable" style="width:120px">Department</th>
+                  <th data-sort="PurchaseByQty" class="number sortable" style="width:70px">Pack</th>
+                  <th data-sort="QOH" class="number sortable" style="width:70px">QOH</th>
+                  <th data-sort="MinStock" class="number sortable" style="width:70px">Min</th>
+                  <th data-sort="OrderQty" class="number sortable" style="width:90px">Order Qty</th>
+                  <th data-sort="UnitCost" class="number sortable" style="width:90px">Unit Cost</th>
+                  <th data-sort="LineCost" class="number sortable" style="width:105px">Total Cost</th>
+                  <th data-sort="LineRetail" class="number sortable" style="width:105px">Retail Value</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div id="poPagination" class="table-pagination no-print"></div>
+
+          <div class="po-print-footer">
+            <div class="po-totals-box">
+              <div><span>Total Order Quantity:</span> <strong id="poTotalUnits">0 units</strong></div>
+              <div><span>Total PO Investment:</span> <strong id="poTotalCost">$0.00</strong></div>
+            </div>
+            <div class="po-signatures">
+              <div>Authorized By: _____________________________</div>
+              <div>Date: ____________________</div>
+            </div>
+          </div>
+        </article>
+        <article class="panel table-panel no-print po-history-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Local purchasing record</span><h2>Purchase-order history</h2></div>
+            <p>Manual status only. Receiving status is not read from the POS yet.</p>
+          </div>
+          <div class="table-scroll">
+            <table id="poHistoryTable" class="data-table">
+              <thead><tr>
+                <th>PO reference</th><th>Supplier</th><th>Status</th><th>Created</th><th>Updated</th><th class="number">Units</th><th class="number">Cost</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="panel table-panel no-print supplier-scorecard-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Supplier performance</span><h2>Supplier scorecard</h2></div>
+            <p>POS receipt coverage is shown below when purchase-order references match. Fill rate, late lines, price variance, and returns require line-level reconciliation.</p>
+          </div>
+          <div class="table-scroll">
+            <table id="supplierScorecardTable" class="data-table">
+              <thead><tr>
+                <th>Supplier</th><th class="number">Local POs</th><th class="number">Open</th><th class="number">Submitted</th><th class="number">Received</th><th class="number">Open value</th><th class="number">Recorded spend</th><th>POS receipt coverage</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="panel table-panel no-print supplier-receipts-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">POS purchasing history</span><h2>Receipt coverage by supplier</h2></div>
+            <p>Read-only database evidence. A receipt is matched to a POS purchase order by the legacy PO number.</p>
+          </div>
+          <div id="receiptLinkageCallout" class="inline-callout" role="status"></div>
+          <div class="table-scroll">
+            <table id="supplierReceiptsTable" class="data-table">
+              <thead><tr>
+                <th>Supplier</th><th class="number">POS POs</th><th class="number">Orders with receipts</th><th class="number">Receipts</th><th class="number">Ordered value</th><th class="number">Received value</th><th>Last receipt</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="panel table-panel no-print receipt-exceptions-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Reconciliation queue</span><h2>Unmatched receipt headers</h2></div>
+            <p>Latest 100 receipts with no reliable POS purchase-order match. Resolve the PO reference in the POS before using delivery metrics.</p>
+          </div>
+          <div class="table-scroll">
+            <table id="receiptExceptionsTable" class="data-table">
+              <thead><tr>
+                <th>Receipt</th><th>Date</th><th>Supplier</th><th>Invoice</th><th class="number">Items</th><th class="number">Value</th><th class="number">Legacy PO</th><th>Action</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="panel table-panel no-print pos-po-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">POS source register</span><h2>Purchase orders recorded in POS</h2></div>
+            <p>Read-only POS records. These are separate from local dashboard workpapers.</p>
+          </div>
+          <div class="table-scroll">
+            <table id="posPurchaseOrdersTable" class="data-table">
+              <thead><tr><th>PO reference</th><th>Supplier</th><th>Order date</th><th>Required by</th><th class="number">Ordered value</th><th class="number">Receipts</th><th>Last receipt</th><th>Linkage</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 6: DEAD STOCK & CAPITAL -->
+      <section id="deadstock" class="view">
+        <div id="deadstockSummary" class="summary-strip"></div>
+        <article class="panel table-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Working Capital Liquidation</span><h2>Dead stock &amp; slow-moving capital</h2></div>
+            <div class="filters">
+              <label><span class="sr-only">Search dead stock</span><input id="deadstockSearch" type="search" placeholder="Search code or product"></label>
+              <label><span class="sr-only">Filter by department</span><select id="deadstockDepartment"><option value="">All departments</option></select></label>
+            </div>
+          </div>
+          <p class="method-note">Products with on-hand inventory but zero recorded sales in the last 90 days. Ideal for clearance discounts, supplier returns, or re-ranging.</p>
+          <div class="table-scroll">
+            <table id="deadstockTable" class="data-table">
+              <thead>
+                <tr>
+                  <th data-sort="ProductCode" class="sortable">Code</th>
+                  <th data-sort="ProductName" class="sortable">Product</th>
+                  <th data-sort="Department" class="sortable">Department</th>
+                  <th data-sort="Barcode" class="sortable">Barcode</th>
+                  <th data-sort="QOH" class="number sortable">On hand</th>
+                  <th data-sort="UnitCost" class="number sortable">Unit cost</th>
+                  <th data-sort="UnitRetail" class="number sortable">Unit retail</th>
+                  <th data-sort="CostValue" class="number sortable">Capital tied up</th>
+                  <th data-sort="RetailValue" class="number sortable">Retail value</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="table-pagination" id="deadstockPagination"></div>
+        </article>
+      </section>
+
+      <!-- VIEW 7: INVENTORY EXCEPTIONS -->
+      <section id="expiry" class="view">
+        <div id="expirySummary" class="summary-strip"></div>
+        <article class="panel table-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Expiry management</span><h2>Valid-date expiry risk</h2></div>
+            <div class="filters">
+              <label><span class="sr-only">Search expiry risk</span><input id="expirySearch" type="search" placeholder="Search code, product, supplier"></label>
+              <label><span class="sr-only">Filter expiry by department</span><select id="expiryDepartment"><option value="">All departments</option></select></label>
+              <label><span class="sr-only">Filter expiry by risk</span><select id="expiryRisk"><option value="">All risk bands</option><option value="URGENT">Urgent ≤30 days</option><option value="NEAR_TERM">Near-term ≤90 days</option><option value="PLAN">Plan ahead</option></select></label>
+              <label><span class="sr-only">Filter expiry by sell-through</span><select id="expirySellThrough"><option value="">All sell-through statuses</option><option value="SELL_THROUGH_RISK">Sell-through risk</option><option value="NO_RECENT_DEMAND">No recent demand</option><option value="LIKELY_TO_SELL">Likely to sell</option></select></label>
+              <label><span class="sr-only">Filter expiry actions</span><select id="expiryActionFilter"><option value="">All action statuses</option><option value="OPEN">Open</option><option value="IN_PROGRESS">In progress</option><option value="DEFERRED">Deferred</option><option value="RESOLVED">Resolved</option><option value="OVERDUE">Overdue</option></select></label>
+            </div>
+            <p>Only active products with valid future expiry dates and on-hand stock are shown. Start with urgent items, then plan near-term sell-through or supplier return actions.</p>
+          </div>
+          <div class="table-scroll">
+            <table id="expiryTable" class="data-table">
+              <thead><tr>
+                <th>Risk</th><th>Code</th><th>Product</th><th>Department</th><th>Supplier</th><th>Expiry date</th><th class="number">Days left</th><th class="number">On hand</th><th class="number">30d sold</th><th>Sell-through</th><th>Action</th><th class="number">Capital at risk</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="table-pagination" id="expiryPagination"></div>
+        </article>
+      </section>
+
+      <!-- VIEW 8: INVENTORY EXCEPTIONS -->
+      <section id="exceptions" class="view">
+        <div class="exception-tabs" role="tablist" aria-label="Exception type">
+          <button class="tab active" data-exception="negative" role="tab">Negative stock <span id="negativeCount">0</span></button>
+          <button class="tab" data-exception="stockout" role="tab">Stock-outs <span id="stockoutCount">0</span></button>
+        </div>
+        <article class="panel table-panel">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Data quality and availability</span><h2 id="exceptionTitle">Negative stock investigation</h2></div>
+            <div class="filters">
+              <label><span class="sr-only">Search exceptions</span><input id="exceptionSearch" type="search" placeholder="Search code or product"></label>
+              <label><span class="sr-only">Filter exceptions by department</span><select id="exceptionDepartment"><option value="">All departments</option></select></label>
+            </div>
+          </div>
+          <div id="exceptionCallout" class="inline-callout"></div>
+          <div class="table-scroll">
+            <table id="exceptionTable" class="data-table">
+              <thead>
+                <tr>
+                  <th data-sort="AbcClass" class="sortable">ABC</th>
+                  <th data-sort="ProductCode" class="sortable">Code</th>
+                  <th data-sort="ProductName" class="sortable">Product</th>
+                  <th data-sort="Department" class="sortable">Department</th>
+                  <th data-sort="QOH" class="number sortable">On hand</th>
+                  <th data-sort="UnitsSold30" class="number sortable">30d Sold</th>
+                  <th data-sort="UnitCost" class="number sortable">Unit cost</th>
+                  <th data-sort="UnitRetail" class="number sortable">Unit retail</th>
+                  <th data-sort="CostValue" class="number sortable">Cost impact</th>
+                  <th data-sort="OperationalClassification" class="sortable">Classification</th>
+                  <th data-sort="ExceptionOwner" class="sortable">Owner</th>
+                  <th data-sort="ExceptionDueDate" class="sortable">Due</th>
+                  <th>Manage</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="table-pagination" id="exceptionPagination"></div>
+        </article>
+      </section>
+
+      <!-- VIEW 8: CYCLE COUNT AUDIT SHEET -->
+      <section id="cyclecount" class="view">
+        <div class="panel no-print">
+          <div class="panel-heading responsive-heading">
+            <div><span class="eyebrow">Physical Inventory Audit</span><h2>Cycle count sheet generator</h2></div>
+            <div class="top-actions">
+              <button id="printCountSheetBtn" class="button primary"><span aria-hidden="true">🖨</span> Print count sheet</button>
+            </div>
+          </div>
+          <div class="filters count-filters">
+            <label><span>Department:</span><select id="countDepartment"><option value="">All departments</option></select></label>
+            <label><span>Focus queue:</span><select id="countFocus"><option value="all">Entire Department</option><option value="negative">Negative Stock (Reconcile)</option><option value="classA">Class A Top Value SKUs</option><option value="deadstock">Dead Stock Items</option><option value="reorder">Low Stock Items</option></select></label>
+            <label class="checkbox-label"><input type="checkbox" id="countBlindMode" checked><span>Blind count (hide system QOH for auditors)</span></label>
+          </div>
+        </div>
+
+        <article class="panel table-panel print-sheet" id="countSheetPrintArea">
+          <div class="print-header">
+            <div class="print-brand">
+              <strong>PARK VIEW DRUGS</strong>
+              <span>PHYSICAL CYCLE COUNT AUDIT SHEET</span>
+            </div>
+            <div class="print-meta-grid">
+              <div><span>Department:</span> <strong id="printDeptName">All</strong></div>
+              <div><span>Audit Date:</span> <strong id="printDate"></strong></div>
+              <div><span>Auditor Name:</span> ___________________</div>
+              <div><span>Supervisor Signoff:</span> ___________________</div>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table id="countSheetTable" class="data-table print-table">
+              <thead>
+                <tr>
+                  <th style="width:70px">Code</th>
+                  <th style="width:120px">Barcode</th>
+                  <th>Product Description</th>
+                  <th style="width:130px">Department</th>
+                  <th id="countSystemQohHeader" class="number" style="width:90px">System QOH</th>
+                  <th style="width:110px" class="number">Physical Count</th>
+                  <th style="width:90px" class="number">Variance</th>
+                  <th style="width:120px">Auditor Notes</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="print-footer-text">
+            * Please record exact count of sellable units. Do not leave blank; enter 0 for items verified out of stock.
+          </div>
+        </article>
+      </section>
+
+      <footer class="report-footer no-print">
+        Park View Drugs Analytics • Active Inclusions: Exclude Inactive, Exclude ItemClass 4 • VAT-Exclusive Base Unit Valuation.
+      </footer>
+    </main>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop" hidden>
+    <section class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <header class="modal-header">
+        <div><span class="eyebrow">Connection configuration</span><h2 id="settingsTitle">Database settings</h2></div>
+        <button id="closeSettingsBtn" class="icon-button" aria-label="Close database settings">×</button>
+      </header>
+      <p class="modal-intro">Update the target the dashboard reads. Test the connection first; saving stays disabled until the target responds successfully. Credentials remain in the local configuration on this workstation.</p>
+      <form id="settingsForm">
+        <section class="settings-section" aria-labelledby="targetSectionTitle">
+          <div class="settings-section-heading"><span class="step-badge">1</span><div><h3 id="targetSectionTitle">Connection target</h3><p>Enter the SQL Server instance and database that contain inventory data.</p></div></div>
+          <div class="settings-field-grid">
+            <label class="field"><span>SQL Server <b aria-hidden="true">*</b></span><input id="serverInput" name="server" autocomplete="off" maxlength="256" placeholder="Example: HPWIN11\SQLEXPRESS" required aria-describedby="targetHelp"></label>
+            <label class="field"><span>Database <b aria-hidden="true">*</b></span><input id="databaseInput" name="database" autocomplete="off" maxlength="128" placeholder="Example: PVSQLDBN" required aria-describedby="targetHelp"></label>
+          </div>
+          <small id="targetHelp" class="field-help">Use the SQL Server name exactly as it appears in SQL Server Management Studio.</small>
+          <div class="target-summary"><span>Target to test</span><strong id="targetSummary">Not entered</strong></div>
+        </section>
+
+        <section class="settings-section" aria-labelledby="authSectionTitle">
+          <div class="settings-section-heading"><span class="step-badge">2</span><div><h3 id="authSectionTitle">Authentication</h3><p>Choose how this workstation should read the database.</p></div></div>
+          <fieldset class="auth-mode" role="radiogroup" aria-label="Authentication mode">
+            <legend class="sr-only">Authentication mode</legend>
+            <label class="auth-option"><input type="radio" name="auth" value="sql" checked><span><strong>SQL Server account</strong><small>Use a dedicated read-only login.</small></span></label>
+            <label class="auth-option"><input type="radio" name="auth" value="windows"><span><strong>Windows integrated security</strong><small>Use the current Windows account.</small></span></label>
+          </fieldset>
+          <div id="sqlAuthFields" class="settings-field-grid">
+            <label class="field"><span>User name <b aria-hidden="true">*</b></span><input id="userInput" name="user" autocomplete="off" maxlength="128" placeholder="Example: inv_dashboard_ro"></label>
+            <label class="field"><span>Password</span><input id="passwordInput" name="password" type="password" autocomplete="new-password" placeholder="Blank keeps the stored password"></label>
+          </div>
+          <div class="auth-summary"><span>Active login</span><strong id="authenticationText">Configured account</strong></div>
+        </section>
+
+        <section class="settings-section" aria-labelledby="verifySectionTitle">
+          <div class="settings-section-heading"><span class="step-badge">3</span><div><h3 id="verifySectionTitle">Verify and save</h3><p>Connection testing is read-only and does not change inventory data.</p></div></div>
+          <div id="connectionTestStatus" class="test-status" role="status" aria-live="polite">Enter a target, then test the connection.</div>
+          <div class="modal-actions">
+            <button id="cancelSettingsBtn" type="button" class="button secondary">Cancel</button>
+            <button id="testConnectionBtn" type="button" class="button secondary">Test connection</button>
+            <button id="saveSettingsBtn" type="submit" class="button primary" disabled>Save and refresh</button>
+          </div>
+        </section>
+      </form>
+    </section>
+  </div>
+
+  <div id="governanceModal" class="modal-backdrop" hidden>
+    <section class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="governanceTitle">
+      <header class="modal-header">
+        <div><span class="eyebrow">Exception governance</span><h2 id="governanceTitle">Classify and assign item</h2></div>
+        <button id="closeGovernanceBtn" class="icon-button" aria-label="Close exception governance">×</button>
+      </header>
+      <p id="governanceProductLabel" class="modal-intro"></p>
+      <form id="governanceForm">
+        <input id="governanceProductCode" type="hidden">
+        <label class="field"><span>Operational classification</span>
+          <select id="governanceClassification">
+            <option value="ACTIVE">Active ranged item</option>
+            <option value="SEASONAL">Seasonal</option>
+            <option value="DISCONTINUED">Discontinued</option>
+            <option value="SPECIAL_ORDER">Special order</option>
+            <option value="DO_NOT_REORDER">Do not reorder</option>
+            <option value="SUPPLIER_UNAVAILABLE">Supplier unavailable</option>
+          </select>
+        </label>
+        <label class="field"><span>Assigned owner</span><input id="governanceOwner" maxlength="80" placeholder="Name or department"></label>
+        <label class="field"><span>Reason code</span><input id="governanceReason" maxlength="80" placeholder="Count variance, supplier issue, master data…"></label>
+        <label class="field"><span>Due date</span><input id="governanceDueDate" type="date"></label>
+        <label class="field"><span>Resolution notes</span><textarea id="governanceNotes" rows="4" maxlength="500" placeholder="What should happen next?"></textarea></label>
+        <div id="governanceStatus" class="test-status" aria-live="polite">Saved locally on this workstation only.</div>
+        <div class="modal-actions">
+          <button id="cancelGovernanceBtn" type="button" class="button secondary">Cancel</button>
+          <button id="saveGovernanceBtn" type="submit" class="button primary">Save annotation</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <div id="expiryActionModal" class="modal-backdrop" hidden>
+    <section class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="expiryActionTitle">
+      <header class="modal-header"><div><span class="eyebrow">Expiry follow-up</span><h2 id="expiryActionTitle">Assign expiry action</h2></div><button id="closeExpiryActionBtn" class="icon-button" aria-label="Close expiry action">×</button></header>
+      <p id="expiryActionLabel" class="modal-intro"></p>
+      <form id="expiryActionForm">
+        <input id="expiryActionRecordID" type="hidden">
+        <label class="field"><span>Action status</span><select id="expiryActionStatus"><option value="OPEN">Open</option><option value="IN_PROGRESS">In progress</option><option value="DEFERRED">Deferred</option><option value="RESOLVED">Resolved</option></select></label>
+        <label class="field"><span>Assigned owner</span><input id="expiryActionOwner" maxlength="80" placeholder="Name or department"></label>
+        <label class="field"><span>Due date</span><input id="expiryActionDueDate" type="date"></label>
+        <label class="field"><span>Action notes</span><textarea id="expiryActionNotes" rows="4" maxlength="500" placeholder="Discount, return, transfer, or other next step…"></textarea></label>
+        <div id="expiryActionStatusMessage" class="test-status" aria-live="polite">Saved locally on this workstation only.</div>
+        <div class="modal-actions"><button id="cancelExpiryActionBtn" type="button" class="button secondary">Cancel</button><button type="submit" class="button primary">Save action</button></div>
+      </form>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+## Build results
+bin/
+obj/
+dist/
+node_modules/
+.hermes-tmp.*
+.hermes/
+*.user
+
+## Runtime credentials / local config (contains DB password — never commit)
+appsettings.json
+
+## VS
+.vs/
+*.user
