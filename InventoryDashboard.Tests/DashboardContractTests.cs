@@ -20,10 +20,15 @@ public class DashboardContractTests
         foreach (var key in new[]
                  {
                      "GeneratedAt", "Server", "Database", "CurrencyCode", "Kpi",
-                     "Departments", "Vendors", "SupplierPerformance", "ReceiptLinkage", "ReceiptExceptions", "PosPurchaseOrders", "ExpiryQuality", "ExpiryRisks", "Products", "NegativeStock", "Reorder", "Stockout",
-                     "DeadStock", "FastMovers", "Health", "Trends", "PurchaseOrders", "Warning", "Error"
+                     "Departments", "Vendors", "SupplierPerformance", "ReceiptLinkage", "ReceiptExceptions", "PosPurchaseOrders", "ExpiryQuality", "ExpiryRisks", "Products",
+                     "NegativeStockCodes", "ReorderCodes", "StockoutCodes", "DeadStockCodes", "FastMoverCodes",
+                     "Health", "Trends", "PurchaseOrders", "Organization", "DataAsOf", "StaleWarningDays", "Warning", "Error"
                  })
             Assert.True(root.TryGetProperty(key, out _), $"missing payload key {key}");
+
+        // The queues ship as ordered ProductCode lists; repeating the rows tripled the payload.
+        foreach (var key in new[] { "NegativeStock", "Reorder", "Stockout", "DeadStock", "FastMovers" })
+            Assert.False(root.TryGetProperty(key, out _), $"payload should not repeat row list {key}");
 
         foreach (var key in new[]
                  {
@@ -37,7 +42,7 @@ public class DashboardContractTests
                  {
                      "NegativeItemCount", "NegativeUnits", "StockoutItemCount",
                      "ReorderItemCount", "ReorderInvestment", "SuggestedRetailValue",
-                     "GrossMarginPct", "TopDepartment", "TopDepartmentSharePct",
+                     "GrossMarginPct", "MarginOnRetailPct", "TopDepartment", "TopDepartmentSharePct",
                      "DeadStockItemCount", "DeadStockCostValue", "RunoutRiskItemCount",
                      "CriticalStockoutCount", "ClassAItemCount", "ClassACostSharePct",
                      "RealizedSalesMarginPct30"
@@ -86,9 +91,40 @@ public class DashboardContractTests
                      "UnitsSold90", "Revenue90", "DailyVelocity", "DaysOfCover",
                      "AbcClass", "VelocityStatus", "SuggestedDynamicOrderQty", "NetAvailableQty",
                      "DaysOfCoverIncludingOnOrder", "ProjectedStockoutDate", "RecommendedOrderQty",
-                     "RecommendedOrderCost", "ReplenishmentAction", "OperationalClassification",
+                     "RecommendedOrderCost", "ReplenishmentAction", "ReplenishmentPriority", "OperationalClassification",
                      "ExceptionOwner", "ExceptionReason", "ExceptionDueDate", "ExceptionNotes"
                  })
             Assert.True(doc.RootElement.TryGetProperty(key, out _), $"missing ProductRow.{key}");
+    }
+
+    [Fact]
+    public void KpiData_CarriesTheSalesAnchorDate()
+    {
+        // The dashboard header and the staleness warning both read Kpi.DataAsOf / payload.DataAsOf,
+        // so the property name is part of the contract.
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new KpiData
+        {
+            DataAsOf = new DateTime(2026, 11, 7)
+        }));
+
+        var anchor = doc.RootElement.GetProperty("DataAsOf").GetDateTime();
+        Assert.Equal(new DateTime(2026, 11, 7), anchor);
+    }
+
+    [Fact]
+    public void ConnectionSettings_NeverSerializesAStoredPassword()
+    {
+        // The settings payload crosses the WebView boundary. If anyone re-adds a Password
+        // property, this fails before the credential can reach the page.
+        var json = JsonSerializer.Serialize(new ConnectionSettingsData
+        {
+            Server = "srv",
+            Database = "db",
+            Username = "app_login",
+            Authentication = "SQL account: app_login"
+        });
+
+        Assert.DoesNotContain("Password", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("secret", json, StringComparison.OrdinalIgnoreCase);
     }
 }

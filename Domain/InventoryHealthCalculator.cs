@@ -153,6 +153,20 @@ public static class InventoryHealthCalculator
                 p.ReplenishmentAction = "BELOW_MINIMUM";
             else
                 p.ReplenishmentAction = "COVERED";
+
+            // Urgency rank, lowest first: a data error, an imminent stock-out, the upcoming
+            // order window, the POS minimum breach, then everything that is simply short of the
+            // target cover. Without a rank the queue is 11k+ rows sorted by money and cannot be
+            // worked top-down.
+            p.ReplenishmentPriority = p.ReplenishmentAction switch
+            {
+                "RECONCILE_NEGATIVE" => 1,
+                "ORDER_NOW" => 2,
+                "ORDER_SOON" => 3,
+                "BELOW_MINIMUM" => 4,
+                "COVERED" => 5,
+                _ => 6
+            };
         }
     }
 
@@ -181,9 +195,13 @@ public static class InventoryHealthCalculator
             NegativeUnits = -negativeStock.Sum(row => (long)row.QOH),
             StockoutItemCount = stockout.Count,
             ReorderItemCount = reorder.Count,
-            ReorderInvestment = reorder.Sum(row => row.SuggestedOrderCost),
-            SuggestedRetailValue = reorder.Sum(row => row.SuggestedRetailValue),
+            // Both totals must use the same quantities the replenishment plan displays
+            // (RecommendedOrderQty/Cost). Summing the POS fallback (SuggestedOrderCost) here
+            // understated the plan's own recommendation by about a third.
+            ReorderInvestment = reorder.Sum(row => row.RecommendedOrderCost),
+            SuggestedRetailValue = reorder.Sum(row => row.RecommendedOrderQty * row.UnitRetail),
             GrossMarginPct = payload.Kpi.CostValue == 0 ? 0 : payload.Kpi.GrossMargin / payload.Kpi.CostValue,
+            MarginOnRetailPct = payload.Kpi.RetailValue == 0 ? 0 : payload.Kpi.GrossMargin / payload.Kpi.RetailValue,
             TopDepartment = topDepartment?.Department ?? "—",
             TopDepartmentSharePct = positiveDepartmentValue == 0 ? 0 : (topDepartment?.CostValue ?? 0) / positiveDepartmentValue,
             DeadStockItemCount = deadStock.Count,

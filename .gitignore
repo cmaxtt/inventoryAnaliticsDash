@@ -10,6 +10,10 @@ node_modules/
 ## Runtime credentials / local config (contains DB password — never commit)
 appsettings.json
 
+## Generated dashboard payload and WebView2 per-user cache
+wwwroot/data.json
+*.WebView2/
+
 ## VS
 .vs/
 *.user

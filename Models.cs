@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace InventoryDashboard;
 
@@ -12,6 +13,9 @@ public sealed class KpiData
     public decimal RetailValue { get; set; }
     public decimal GrossMargin { get; set; }
     public bool HasData { get; set; } = true;
+
+    /// <summary>Newest sales date in the target (<c>MAX(InvoiceDate)</c>); every sales window is anchored to it.</summary>
+    public DateTime DataAsOf { get; set; }
 
     // Sales Performance (30 Days)
     public decimal SalesRevenue30 { get; set; }
@@ -202,6 +206,11 @@ public sealed class ProductRow
     public int RecommendedOrderQty { get; set; }
     public decimal RecommendedOrderCost { get; set; }
     public string ReplenishmentAction { get; set; } = "COVERED";
+
+    /// <summary>Sort rank for the replenishment queue (1 = needs attention first). Lets the
+    /// plan be triaged by urgency instead of by cost alone.</summary>
+    public int ReplenishmentPriority { get; set; }
+
     public string OperationalClassification { get; set; } = "ACTIVE";
     public string ExceptionOwner { get; set; } = "";
     public string ExceptionReason { get; set; } = "";
@@ -291,7 +300,13 @@ public sealed class InventoryHealth
     public int ReorderItemCount { get; set; }
     public decimal ReorderInvestment { get; set; }
     public decimal SuggestedRetailValue { get; set; }
+    /// <summary>Gross margin expressed on cost (markup). Kept for the existing contract.</summary>
     public decimal GrossMarginPct { get; set; }
+
+    /// <summary>Gross margin expressed on retail value — the basis used for realized sales
+    /// margin, so the two margin figures on the dashboard are comparable.</summary>
+    public decimal MarginOnRetailPct { get; set; }
+
     public decimal TopDepartmentSharePct { get; set; }
     public string TopDepartment { get; set; } = "";
 
@@ -335,8 +350,10 @@ public sealed class ConnectionSettingsData
     public string Database { get; set; } = "";
     public bool IntegratedSecurity { get; set; }
     public string Username { get; set; } = "";
-    public string Password { get; set; } = "";
     public string Authentication { get; set; } = "";
+
+    // Deliberately no Password property. The stored secret never crosses the WebView boundary;
+    // a blank password field on save/test means "keep the stored password".
 }
 
 /// <summary>Credentials and target sent from the dashboard UI for a connection test or save.</summary>
@@ -376,14 +393,41 @@ public sealed class DashboardPayload
     public ExpiryDataQuality ExpiryQuality { get; set; } = new();
     public List<ExpiryRiskRow> ExpiryRisks { get; set; } = new();
     public List<ProductRow> Products { get; set; } = new();
-    public List<ProductRow> NegativeStock { get; set; } = new();
-    public List<ProductRow> Reorder { get; set; } = new();
-    public List<ProductRow> Stockout { get; set; } = new();
-    public List<ProductRow> DeadStock { get; set; } = new();
-    public List<ProductRow> FastMovers { get; set; } = new();
+
+    // The derived queues are views over Products: serializing them again tripled the payload
+    // (44 MB against 17 MB of products). They travel as ProductCode arrays in queue order and
+    // app.js rehydrates them from Products on load, so the queues stay byte-identical to what
+    // the server computed while the payload stays small.
+    [JsonIgnore] public List<ProductRow> NegativeStock { get; set; } = new();
+    [JsonIgnore] public List<ProductRow> Reorder { get; set; } = new();
+    [JsonIgnore] public List<ProductRow> Stockout { get; set; } = new();
+    [JsonIgnore] public List<ProductRow> DeadStock { get; set; } = new();
+    [JsonIgnore] public List<ProductRow> FastMovers { get; set; } = new();
+
+    public List<int> NegativeStockCodes { get; set; } = new();
+    public List<int> ReorderCodes { get; set; } = new();
+    public List<int> StockoutCodes { get; set; } = new();
+    public List<int> DeadStockCodes { get; set; } = new();
+    public List<int> FastMoverCodes { get; set; } = new();
     public InventoryHealth Health { get; set; } = new();
     public InventoryTrendData Trends { get; set; } = new();
     public List<PurchaseOrderDraft> PurchaseOrders { get; set; } = new();
+    public OrganizationInfo Organization { get; set; } = new();
+
+    /// <summary>Newest sales date in the target, echoed so the UI can label how current the figures are.</summary>
+    public DateTime DataAsOf { get; set; }
+
+    /// <summary>Operator-configured staleness threshold (days) applied when the refresh was built.</summary>
+    public int StaleWarningDays { get; set; }
+
     public string? Warning { get; set; }
     public string? Error { get; set; }
+}
+
+/// <summary>Buyer identity for printed documents. Empty values mean the print header omits the line.</summary>
+public sealed class OrganizationInfo
+{
+    public string Name { get; set; } = "";
+    public string Address { get; set; } = "";
+    public string Phone { get; set; } = "";
 }

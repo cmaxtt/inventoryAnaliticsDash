@@ -1,4 +1,4 @@
-// Park View Drugs — Inventory & Sales Analytics Platform
+// Inventory & Sales Analytics Platform
 // State Management
 const state = {
   payload: null,
@@ -16,7 +16,7 @@ const state = {
     sales: { sortCol: 'Revenue30', sortDir: 'desc', page: 1, pageSize: 50 },
     departments: { sortCol: 'CostValue', sortDir: 'desc', page: 1, pageSize: 50 },
     drilldown: { sortCol: 'CostValue', sortDir: 'desc', page: 1, pageSize: 50 },
-    reorder: { sortCol: 'SuggestedOrderCost', sortDir: 'desc', page: 1, pageSize: 50 },
+    reorder: { sortCol: 'ReplenishmentPriority', sortDir: 'asc', page: 1, pageSize: 50 },
     pobuilder: { sortCol: 'SuggestedOrderCost', sortDir: 'desc', page: 1, pageSize: 50 },
     deadstock: { sortCol: 'CostValue', sortDir: 'desc', page: 1, pageSize: 50 },
     exceptions: { sortCol: 'CostValue', sortDir: 'asc', page: 1, pageSize: 50 },
@@ -32,6 +32,21 @@ const decimal = value => new Intl.NumberFormat('en-US', { minimumFractionDigits:
 const percent = value => `${(Number(value || 0) * 100).toFixed(1)}%`;
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 
+// The host ships the derived queues as ordered ProductCode lists: repeating the rows cost about
+// 27 MB of a 44 MB payload. Rehydrate them from Products so every view keeps the exact order the
+// server computed, while the payload stays close to the size of the product list alone.
+function hydrateQueues(payload) {
+  if (!payload || !Array.isArray(payload.Products)) return payload;
+  const byCode = new Map(payload.Products.map(product => [product.ProductCode, product]));
+  const rows = codes => (Array.isArray(codes) ? codes.map(code => byCode.get(code)).filter(Boolean) : []);
+  payload.NegativeStock = rows(payload.NegativeStockCodes);
+  payload.Reorder = rows(payload.ReorderCodes);
+  payload.Stockout = rows(payload.StockoutCodes);
+  payload.DeadStock = rows(payload.DeadStockCodes);
+  payload.FastMovers = rows(payload.FastMoverCodes);
+  return payload;
+}
+
 // Host IPC Bridge
 function send(command, data = {}) {
   window.chrome?.webview?.postMessage?.(JSON.stringify({ cmd: command, ...data }));
@@ -44,7 +59,7 @@ window.chrome?.webview?.addEventListener?.('message', event => {
       handleHostMessage(message.Type, message.Data);
       return;
     }
-    state.payload = message;
+    state.payload = hydrateQueues(message);
     renderDashboard();
   } catch {
     showError('The dashboard received an unreadable response. Refresh and try again.');
@@ -64,12 +79,22 @@ function handleHostMessage(type, data) {
     }
     return;
   }
+  if (type === 'diagnostics') {
+    const set = (selector, text) => { const el = $(selector); if (el) el.textContent = text; };
+    set('#diagVersion', data.Version || 'unknown');
+    set('#diagTarget', `${data.Server || '?'} / ${data.Database || '?'}`);
+    set('#diagConfigPath', data.ConfigPath || '(none found)');
+    set('#diagLogDirectory', data.LogDirectory || '');
+    set('#diagPayloadPath', data.PayloadPath || '');
+    return;
+  }
   if (type === 'connection-settings') {
     $('#serverInput').value = data.Server || '';
     $('#databaseInput').value = data.Database || '';
     setAuthMode(data.IntegratedSecurity ? 'windows' : 'sql');
     $('#userInput').value = data.Username || '';
-    $('#passwordInput').value = data.Password || '';
+    // The host never sends the stored password; a blank field means "keep the stored password".
+    $('#passwordInput').value = '';
     $('#authenticationText').textContent = data.Authentication || 'Configured account';
     updateTargetSummary();
     resetConnectionTest();
@@ -153,14 +178,21 @@ function handleHostMessage(type, data) {
 
 // Lossless data loader
 window.loadDataFile = async function loadDataFile() {
-  try {
-    const response = await fetch(`data.json?t=${Date.now()}`, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    state.payload = await response.json();
-    renderDashboard();
-  } catch (error) {
-    showError(`Inventory data could not be loaded: ${error.message}`);
+  // The host serves the payload from per-user storage on the reserved /payload/ path (nothing is
+  // written into the install directory). A browser-only preview still falls back to data.json.
+  const sources = ['https://payload.local/data.json', 'payload/data.json', 'data.json'];
+  for (const source of sources) {
+    try {
+      const response = await fetch(`${source}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!response.ok) continue;
+      state.payload = hydrateQueues(await response.json());
+      renderDashboard();
+      return;
+    } catch {
+      // try the next source
+    }
   }
+  showError('Inventory data could not be loaded: the dashboard payload was not available.');
 };
 
 function setLoading(message = 'Refreshing inventory & sales analytics…') {
@@ -251,6 +283,33 @@ function sortAndPaginate(rows, tableKey, tableSelector, paginationSelector, rend
   }
 }
 
+// Printed documents carry the buyer identity from the optional Organization section of
+// appsettings.json. Blank values leave the print header with just the document title, so the
+// output is organization-neutral by default.
+function applyOrganization(payload) {
+  const org = payload?.Organization || {};
+  const name = String(org.Name || '').trim();
+  const address = String(org.Address || '').trim();
+  const phone = String(org.Phone || '').trim();
+
+  ['#poPrintOrgName', '#countPrintOrgName'].forEach(selector => {
+    const el = $(selector);
+    if (!el) return;
+    el.textContent = name;
+    el.hidden = !name;
+  });
+
+  const setLine = (selector, text) => {
+    const el = $(selector);
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = !text;
+  };
+  setLine('#poPrintBuyerName', name);
+  setLine('#poPrintBuyerAddress', address);
+  setLine('#poPrintBuyerPhone', phone ? `Tel: ${phone}` : '');
+}
+
 // Master Dashboard Render
 function renderDashboard() {
   const payload = state.payload;
@@ -266,7 +325,12 @@ function renderDashboard() {
   $('#connectionStatus').className = 'status-pill connected';
   $('#connectionStatus').innerHTML = '<i></i>Live data';
   const generated = new Date(payload.GeneratedAt);
-  $('#reportMeta').textContent = `${payload.Server} / ${payload.Database} • refreshed ${generated.toLocaleString()}`;
+  const dataAsOf = payload.DataAsOf
+    ? new Date(payload.DataAsOf).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+    : 'unknown';
+  $('#reportMeta').textContent =
+    `${payload.Server} / ${payload.Database} • sales data to ${dataAsOf} • refreshed ${generated.toLocaleString()}`;
+  applyOrganization(payload);
 
   renderKpis(payload);
   renderManagementBrief(payload);
@@ -276,14 +340,9 @@ function renderDashboard() {
   renderHealth(payload);
   populateFilters(payload);
 
-  renderSales();
-  renderDepartments();
-  renderReplenishment();
-  renderPoBuilder();
-  renderDeadStock();
-  renderExpiryRisk(payload);
-  renderExceptions();
-  renderCycleCountSheet();
+  // Only the visible view is re-rendered. Rendering all nine views on every refresh rebuilt the
+  // 17k-row cycle-count sheet and every queue table while they were off-screen.
+  renderActiveView();
 }
 
 function renderExpiryQuality(payload) {
@@ -387,7 +446,7 @@ function renderKpis(payload) {
   const cards = [
     ['Inventory cost', money(k.CostValue), 'VAT-exclusive book value', 'primary'],
     ['Retail value', money(k.RetailValue), 'Selling-price valuation', 'positive'],
-    ['Potential margin', percent(h.GrossMarginPct), `${money(k.GrossMargin)} on current stock`, 'positive'],
+    ['Potential margin', percent(h.MarginOnRetailPct), `${money(k.GrossMargin)} on stock • ${percent(h.GrossMarginPct)} markup on cost`, 'positive'],
     ['30-Day Sales', money(k.SalesRevenue30), `${integer(k.SalesUnits30)} units sold in 30d`, 'primary'],
     ['30-Day Realized Profit', money(k.SalesGrossProfit30), `${percent(h.RealizedSalesMarginPct30)} realized margin`, 'positive'],
     ['Replenishment capital', money(h.ReorderInvestment), `${integer(h.ReorderItemCount)} actionable SKUs`, 'warning'],
@@ -658,19 +717,23 @@ function renderReplenishment() {
   const search = $('#reorderSearch').value.trim().toLowerCase();
   const dept = $('#reorderDepartment').value;
   const abc = $('#reorderAbc').value;
+  const action = $('#reorderAction')?.value || '';
 
   const rows = (payload.Reorder || []).filter(p => {
     if (dept && p.Department !== dept) return false;
     if (abc && p.AbcClass !== abc) return false;
+    if (action && p.ReplenishmentAction !== action) return false;
     if (search && !String(p.ProductCode).includes(search) && !p.ProductName.toLowerCase().includes(search)) return false;
     return true;
   });
 
   const investment = rows.reduce((s, r) => s + r.RecommendedOrderCost, 0);
   const retail = rows.reduce((s, r) => s + r.RecommendedOrderQty * r.UnitRetail, 0);
+  const immediate = rows.filter(r => r.ReplenishmentAction === 'ORDER_NOW' || r.ReplenishmentAction === 'RECONCILE_NEGATIVE').length;
 
   $('#replenishmentSummary').innerHTML = `
     <div><span>Actionable SKUs</span><strong>${integer(rows.length)}</strong></div>
+    <div><span>Order now / reconcile</span><strong>${integer(immediate)}</strong></div>
     <div><span>Estimated Investment</span><strong>${money(investment)}</strong></div>
     <div><span>Retail Opportunity</span><strong>${money(retail)}</strong></div>
     <div><span>Gross Profit Potential</span><strong>${money(retail - investment)}</strong></div>`;
@@ -1093,7 +1156,16 @@ function renderCycleCountSheet() {
   $('#countSystemQohHeader').hidden = blindMode;
 
   const tbody = $('#countSheetTable tbody');
-  tbody.innerHTML = items.length ? items.map(item => `
+  // A 17k-row sheet is neither printable nor responsive: cap the rendered rows and say so
+  // instead of freezing the view on every refresh.
+  const maxRows = 500;
+  const rendered = items.length > maxRows ? items.slice(0, maxRows) : items;
+  const notice = $('#countSheetNotice');
+  if (notice) {
+    notice.hidden = items.length <= maxRows;
+    notice.textContent = `Showing the first ${integer(maxRows)} of ${integer(items.length)} matching items. Narrow the department or focus queue to produce a complete printable sheet.`;
+  }
+  tbody.innerHTML = rendered.length ? rendered.map(item => `
     <tr>
       <td>${escapeHtml(item.ProductCode)}</td>
       <td>${escapeHtml(item.Barcode || '—')}</td>
@@ -1108,11 +1180,29 @@ function renderCycleCountSheet() {
 }
 
 // View Switcher
+const viewRenderers = {
+  overview: () => {},
+  sales: renderSales,
+  departments: renderDepartments,
+  replenishment: renderReplenishment,
+  pobuilder: renderPoBuilder,
+  deadstock: renderDeadStock,
+  expiry: () => renderExpiryRisk(state.payload),
+  exceptions: renderExceptions,
+  cyclecount: renderCycleCountSheet
+};
+
+function renderActiveView() {
+  const render = viewRenderers[state.view];
+  if (render) render();
+}
+
 function switchView(view) {
   if (view !== 'departments') state.drilldown = null;
   state.view = view;
   $$('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.view === view));
   $$('.view').forEach(section => section.classList.toggle('active', section.id === view));
+  renderActiveView();
   const titles = {
     overview: 'Executive overview',
     sales: 'Sales & velocity',
@@ -1321,8 +1411,9 @@ document.addEventListener('change', event => {
 for (const id of ['salesSearch', 'salesDepartment', 'salesAbc', 'salesCover']) {
   $('#' + id)?.addEventListener('input', () => { state.tables.sales.page = 1; renderSales(); });
 }
-for (const id of ['reorderSearch', 'reorderDepartment', 'reorderAbc']) {
+for (const id of ['reorderSearch', 'reorderDepartment', 'reorderAbc', 'reorderAction']) {
   $('#' + id)?.addEventListener('input', () => { state.tables.reorder.page = 1; renderReplenishment(); });
+  $('#' + id)?.addEventListener('change', () => { state.tables.reorder.page = 1; renderReplenishment(); });
 }
 for (const id of ['poVendorSelect', 'poDeptSelect', 'poSearch', 'poPackRounding', 'poSelectionView']) {
   $('#' + id)?.addEventListener('input', () => { state.tables.pobuilder.page = 1; renderPoBuilder(); });
@@ -1428,7 +1519,7 @@ function savePurchaseOrder(status) {
 // Header Buttons
 $('#refreshBtn').addEventListener('click', () => { setLoading(); send('refresh'); });
 $('#exportBtn').addEventListener('click', exportCurrentView);
-$('#settingsBtn').addEventListener('click', () => send('get-settings'));
+$('#settingsBtn').addEventListener('click', () => { send('get-settings'); send('get-diagnostics'); });
 $('#closeSettingsBtn').addEventListener('click', closeSettings);
 $('#cancelSettingsBtn').addEventListener('click', closeSettings);
 $('#testConnectionBtn').addEventListener('click', testConnection);

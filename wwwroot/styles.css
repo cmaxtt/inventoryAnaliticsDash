@@ -27,8 +27,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: 240px minmax(0, 1fr); }
 .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 10; width: 240px; display: flex; flex-direction: column; padding: 24px 16px 20px; color: #fff; background: linear-gradient(175deg, #0a192f 0%, #0d2744 50%, #0c384e 100%); box-shadow: 4px 0 24px rgba(10,25,47,.2); }
-.brand { display: flex; align-items: center; gap: 12px; margin: 0 4px 28px; }
-.brand-mark { width: 42px; height: 42px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid rgba(255,255,255,.3); border-radius: 10px; color: #fff; background: linear-gradient(135deg, #00897b, #1565c0); font-weight: 800; font-size: 16px; letter-spacing: -.02em; }
+.brand { margin: 0 4px 28px; }
 .brand strong, .brand span { display: block; }
 .brand strong { font-size: 14.5px; letter-spacing: .01em; color: #ffffff; }
 .brand span { margin-top: 2px; color: #94a3b8; font-size: 10.5px; font-weight: 500; }
@@ -272,7 +271,7 @@ input::placeholder { color: #94a3b8; }
   #cyclecount.view.active, #pobuilder.view.active { display: block !important; }
   .panel { border: 0; box-shadow: none; padding: 0; margin: 0; }
   .print-header { display: block; margin-bottom: 14pt; border-bottom: 2pt solid #000; padding-bottom: 8pt; }
-  .print-brand { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6pt; }
+  .print-brand { display: flex; flex-direction: column; gap: 2pt; margin-bottom: 6pt; }
   .print-brand strong { font-size: 14pt; }
   .print-brand span { font-size: 11pt; font-weight: 700; color: #333; }
   .print-meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); font-size: 9pt; gap: 8pt; }
@@ -296,6 +295,11 @@ input::placeholder { color: #94a3b8; }
 .settings-section-heading { display: flex; align-items: flex-start; gap: 10px; }
 .settings-section-heading h3 { margin: 0 0 2px; color: var(--navy); font-size: 12px; }
 .settings-section-heading p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.35; }
+.diagnostics-list { display: grid; gap: 0; margin: 0; }
+.diagnostics-list div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid #e2e8f0; }
+.diagnostics-list div:first-child { border-top: 0; padding-top: 0; }
+.diagnostics-list dt { color: var(--muted); font-size: 9.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.diagnostics-list dd { margin: 0; color: var(--ink); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
 .step-badge { width: 22px; height: 22px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 50%; color: #fff; background: var(--blue); font-size: 10px; font-weight: 800; }
 .settings-field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .field-help { margin-top: -5px; color: var(--muted); font-size: 9px; }

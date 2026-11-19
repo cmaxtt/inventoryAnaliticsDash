@@ -53,13 +53,20 @@ public sealed class InventoryService
             Server = _config.Connection.Server,
             Database = _config.Connection.Database,
             CurrencyCode = CurrencyRules.Normalize(_config.Reporting.CurrencyCode),
+            Organization = new OrganizationInfo
+            {
+                Name = _config.Organization.Name?.Trim() ?? "",
+                Address = _config.Organization.Address?.Trim() ?? "",
+                Phone = _config.Organization.Phone?.Trim() ?? ""
+            },
+            StaleWarningDays = Math.Clamp(_config.Reporting.StaleDataWarningDays, 1, 365),
             GeneratedAt = DateTimeOffset.Now.ToString("O"),
             Warning = _config.ConfigurationWarning
         };
 
         var stopwatch = Stopwatch.StartNew();
         _logger.LogInformation(
-            "Refresh started. Target={Server}/{Database} (timeout {Timeout}s)",
+            "Refresh started. Target={Server}/{Database} Isolation=ReadUncommitted (timeout {Timeout}s)",
             _config.Connection.Server, _config.Connection.Database,
             _config.Connection.CommandTimeoutSeconds);
 
@@ -68,7 +75,22 @@ public sealed class InventoryService
             await using var connection = new SqlConnection(_config.Connection.BuildConnectionString());
             await connection.OpenAsync(cancellationToken);
 
+            // Reporting only: read uncommitted so the multi-table sales scans never take shared
+            // locks that the POS needs for its own inserts. RCSI is off on the POS databases, so
+            // the default READ COMMITTED would hold locks for the whole refresh.
+            await using (var isolation = CreateCommand("SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;", connection))
+                await isolation.ExecuteNonQueryAsync(cancellationToken);
+
             payload.Kpi = await LoadKpiAsync(connection, cancellationToken);
+
+            // Every sales window is anchored to MAX(InvoiceDate), so a target whose POS stopped
+            // posting still looks current. Surface the anchor date and warn when it is stale.
+            payload.DataAsOf = payload.Kpi.DataAsOf;
+            var staleness = DataFreshness.Describe(payload.Kpi.DataAsOf, DateTime.Now, payload.StaleWarningDays);
+            if (staleness is not null)
+                payload.Warning = string.IsNullOrWhiteSpace(payload.Warning)
+                    ? staleness
+                    : payload.Warning + " " + staleness;
             payload.Departments = await LoadDepartmentsAsync(connection, cancellationToken);
             payload.SupplierPerformance = await LoadSupplierPerformanceAsync(connection, cancellationToken);
             payload.ReceiptLinkage = await LoadReceiptLinkageAsync(connection, cancellationToken);
@@ -135,7 +157,8 @@ public sealed class InventoryService
             payload.Reorder = payload.Products
                 .Where(p => p.OperationalClassification is not "DISCONTINUED" and not "DO_NOT_REORDER"
                     && (p.RecommendedOrderQty > 0 || p.ReplenishmentAction is "ORDER_NOW" or "ORDER_SOON" or "BELOW_MINIMUM"))
-                .OrderByDescending(p => p.RecommendedOrderCost > 0 ? p.RecommendedOrderCost : (p.DailyVelocity * p.UnitCost * 30))
+                .OrderBy(p => p.ReplenishmentPriority)
+                .ThenByDescending(p => p.RecommendedOrderCost > 0 ? p.RecommendedOrderCost : (p.DailyVelocity * p.UnitCost * 30))
                 .ToList();
 
             payload.DeadStock = payload.Products
@@ -148,6 +171,14 @@ public sealed class InventoryService
                 .OrderByDescending(p => p.Revenue30)
                 .Take(100)
                 .ToList();
+
+            // Queues travel to the UI as ordered ProductCode lists (see DashboardPayload): the
+            // rows themselves are already in Products, so repeating them inflated the payload 2.5x.
+            payload.NegativeStockCodes = payload.NegativeStock.Select(p => p.ProductCode).ToList();
+            payload.StockoutCodes = payload.Stockout.Select(p => p.ProductCode).ToList();
+            payload.ReorderCodes = payload.Reorder.Select(p => p.ProductCode).ToList();
+            payload.DeadStockCodes = payload.DeadStock.Select(p => p.ProductCode).ToList();
+            payload.FastMoverCodes = payload.FastMovers.Select(p => p.ProductCode).ToList();
 
             // Aggregate Supplier/Vendor summaries from reorder recommendations
             payload.Vendors = payload.Reorder
@@ -267,10 +298,80 @@ public sealed class InventoryService
     public Task SaveExpiryActionAsync(ExpiryActionInput input, CancellationToken cancellationToken = default)
         => _expiryActionStore.SaveAsync(_config.Connection.Server, _config.Connection.Database, input, cancellationToken);
 
-    public Task<PurchaseOrderDraft> SavePurchaseOrderAsync(
+    public async Task<PurchaseOrderDraft> SavePurchaseOrderAsync(
         PurchaseOrderDraftInput input, string status, CancellationToken cancellationToken = default)
-        => _purchaseOrderStore.SaveAsync(
+    {
+        await VerifyPurchaseOrderCostsAsync(input, cancellationToken);
+        return await _purchaseOrderStore.SaveAsync(
             _config.Connection.Server, _config.Connection.Database, input, status, cancellationToken);
+    }
+
+    /// <summary>
+    /// Re-reads the per-unit cost of every ordered product from the database and rejects the save
+    /// when a line no longer matches. The browser supplies the costs, so this is what stops a stale
+    /// page (or a tampered message) from producing an approved purchase order at the wrong price.
+    /// A database that cannot be reached is logged and skipped: the workpaper is local and the UI
+    /// already reports the connectivity problem on refresh.
+    /// </summary>
+    private async Task VerifyPurchaseOrderCostsAsync(
+        PurchaseOrderDraftInput input, CancellationToken cancellationToken)
+    {
+        var lines = input.Lines
+            .Where(line => line.ProductCode > 0)
+            .Select(line => new PricedLine(line.ProductCode, line.ProductName, line.UnitCost))
+            .ToList();
+        if (lines.Count == 0) return;
+
+        var costs = new Dictionary<int, decimal>();
+        try
+        {
+            await using var connection = new SqlConnection(_config.Connection.BuildConnectionString());
+            await connection.OpenAsync(cancellationToken);
+            await using (var isolation = CreateCommand("SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;", connection))
+                await isolation.ExecuteNonQueryAsync(cancellationToken);
+
+            var parameters = new List<SqlParameter>();
+            var placeholders = new List<string>();
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var name = "@code" + i;
+                placeholders.Add(name);
+                parameters.Add(new SqlParameter(name, System.Data.SqlDbType.Int) { Value = lines[i].ProductCode });
+            }
+
+            var sql = $"""
+                SELECT p.ProductCode, {InventorySql.UnitCost} AS UnitCost
+                FROM tblproducts p
+                WHERE p.ProductCode IN ({string.Join(", ", placeholders)});
+                """;
+
+            await using var command = CreateCommand(sql, connection);
+            command.Parameters.AddRange(parameters.ToArray());
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (reader.IsDBNull(0) || reader.IsDBNull(1)) continue;
+                costs[Convert.ToInt32(reader.GetValue(0))] = Convert.ToDecimal(reader.GetValue(1));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Purchase-order cost verification was skipped because the product costs could not be read.");
+            return;
+        }
+
+        var problem = PurchaseOrderCostValidator.Validate(lines, costs);
+        if (problem is not null)
+        {
+            _logger.LogWarning("Purchase order rejected during cost verification: {Problem}", problem);
+            throw new InvalidOperationException(problem);
+        }
+    }
 
     public Task<PurchaseOrderDraft> UpdatePurchaseOrderStatusAsync(
         PurchaseOrderStatusInput input, CancellationToken cancellationToken = default)
@@ -316,7 +417,8 @@ public sealed class InventoryService
                 SUM(p.RetailValue) - SUM(p.CostValue) AS GrossMargin,
                 (SELECT ISNULL(SalesUnits, 0) FROM Sales30) AS SalesUnits30,
                 (SELECT ISNULL(SalesRev, 0) FROM Sales30) AS SalesRev30,
-                (SELECT ISNULL(SalesMargin, 0) FROM Sales30) AS SalesMargin30
+                (SELECT ISNULL(SalesMargin, 0) FROM Sales30) AS SalesMargin30,
+                (SELECT MaxDate FROM MaxD) AS DataAsOf
             FROM prod p;
             """;
 
@@ -339,7 +441,8 @@ public sealed class InventoryService
             SalesUnits30 = reader.IsDBNull(6) ? 0 : Convert.ToInt64(reader.GetValue(6)),
             SalesRevenue30 = salesRev,
             SalesGrossProfit30 = salesProfit,
-            SalesMarginPct30 = salesRev == 0 ? 0 : salesProfit / salesRev
+            SalesMarginPct30 = salesRev == 0 ? 0 : salesProfit / salesRev,
+            DataAsOf = reader.IsDBNull(9) ? default : Convert.ToDateTime(reader.GetValue(9))
         };
     }
 

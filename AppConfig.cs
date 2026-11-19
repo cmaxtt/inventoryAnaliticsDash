@@ -10,6 +10,7 @@ public sealed class AppConfig
     public ConnectionConfig Connection { get; set; } = new();
     public FilterConfig Filters { get; set; } = new();
     public ReportingConfig Reporting { get; set; } = new();
+    public OrganizationConfig Organization { get; set; } = new();
     public ReplenishmentConfig Replenishment { get; set; } = new();
 
     public sealed class ConnectionConfig
@@ -57,6 +58,18 @@ public sealed class AppConfig
     {
         /// <summary>ISO 4217 code used to label monetary values (for example TTD or USD).</summary>
         public string CurrencyCode { get; set; } = "TTD";
+
+        /// <summary>Days after the newest sales date at which the dashboard warns that figures are stale.</summary>
+        public int StaleDataWarningDays { get; set; } = 3;
+    }
+
+    /// <summary>Optional buyer identity printed on purchase orders and count sheets. Left blank the
+    /// print headers show only the document title, so the app stays organization-neutral.</summary>
+    public sealed class OrganizationConfig
+    {
+        public string Name { get; set; } = "";
+        public string Address { get; set; } = "";
+        public string Phone { get; set; } = "";
     }
 
     public sealed class ReplenishmentConfig
@@ -77,15 +90,39 @@ public sealed class AppConfig
     [JsonIgnore]
     public bool ConfigFileExists { get; private set; }
 
+    /// <summary>
+    /// Per-user configuration home. Kept outside the install directory so a rebuild, a repair, or a
+    /// read-only <c>Program Files</c> install can never lose the operator's target or credentials.
+    /// </summary>
+    public static string UserConfigPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "InventoryDashboard", "appsettings.json");
+
     public static AppConfig Load(string? explicitPath = null)
     {
-        var path = explicitPath;
-        if (path is null)
+        string path;
+        if (explicitPath is not null)
         {
-            path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
-            if (!File.Exists(path))
-                path = Path.Combine(Directory.GetCurrentDirectory(), "appsettings.json");
+            path = explicitPath;
         }
+        else
+        {
+            path = UserConfigPath;
+            if (!File.Exists(path))
+            {
+                // Adopt a configuration an earlier build kept next to the executable, so upgrading
+                // does not send the operator back through the settings screen.
+                var legacy = new[]
+                    {
+                        Path.Combine(AppContext.BaseDirectory, "appsettings.json"),
+                        Path.Combine(Directory.GetCurrentDirectory(), "appsettings.json")
+                    }
+                    .FirstOrDefault(File.Exists);
+
+                if (legacy is not null) Adopt(legacy, path);
+            }
+        }
+
         if (!File.Exists(path))
             return new AppConfig { ConfigPath = path };
 
@@ -108,6 +145,22 @@ public sealed class AppConfig
                 ConfigurationWarning = $"appsettings.json could not be read: {ex.Message}",
                 ConfigPath = path
             };
+        }
+    }
+
+    /// <summary>Copies a legacy configuration into per-user storage. Failure is non-fatal: the
+    /// operator falls back to the settings screen and nothing is overwritten.</summary>
+    private static void Adopt(string legacyPath, string userPath)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(userPath);
+            if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+            File.Copy(legacyPath, userPath, overwrite: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _ = ex; // The legacy file stays in place; the app reports the missing configuration.
         }
     }
 
@@ -142,7 +195,7 @@ public sealed class AppConfig
         }.ConnectionString;
 
         var path = string.IsNullOrWhiteSpace(ConfigPath)
-            ? Path.Combine(AppContext.BaseDirectory, "appsettings.json")
+            ? UserConfigPath
             : ConfigPath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporaryPath = path + ".tmp";

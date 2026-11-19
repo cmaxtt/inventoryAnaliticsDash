@@ -11,7 +11,10 @@ public sealed class ExpiryActionStoreTests
             var store = new LocalExpiryActionStore(path);
             await store.SaveAsync("SERVER", "DB", new ExpiryActionInput
             {
-                RecordID = 42, Status = "in_progress", Owner = "Pharmacy", Notes = "Offer return"
+                RecordID = 42,
+                Status = "in_progress",
+                Owner = "Pharmacy",
+                Notes = "Offer return"
             });
 
             var rows = await store.LoadAsync("SERVER", "DB");

@@ -1,6 +1,6 @@
-# Generates app.ico for the Park View Drugs Inventory Dashboard.
-# Brand-derived tile: navy->teal gradient rounded square, white "PV" monogram,
-# and three light-teal bars suggesting inventory analytics. Run from the repo root:
+# Generates app.ico for the Inventory Analytics Dashboard.
+# Organization-neutral tile: navy->teal gradient rounded square with a white-baselined bar chart.
+# No monogram or company initials. Run from the repo root:
 #   powershell -ExecutionPolicy Bypass -File tools\make-app-icon.ps1
 Add-Type -AssemblyName System.Drawing
 
@@ -35,32 +35,25 @@ function New-IconImage {
   $g.FillEllipse($hiBrush, $hiRect)
   $hiBrush.Dispose()
 
-  # monogram
-  $font = New-Object System.Drawing.Font('Segoe UI', [float]($Size * 0.40), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-  $sf = New-Object System.Drawing.StringFormat
-  $sf.Alignment = [System.Drawing.StringAlignment]::Center
-  $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
-  $textBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 255, 255, 255))
-  $textRect = [System.Drawing.RectangleF]::new([float](0), [float]($Size * 0.02), [float]$Size, [float]($Size * 0.60))
-  $g.DrawString('PV', $font, $textBrush, $textRect, $sf)
-  $textBrush.Dispose()
-  $font.Dispose()
-  $sf.Dispose()
-
-  # analytics bars
+  # Inventory-chart glyph. Deliberately no monogram or company initials so the icon stays
+  # organization-neutral: four ascending bars on a baseline.
   $barBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 126, 225, 212)) # #7ee1d4
-  $barW = [float]($Size * 0.10)
-  $gap = [float]($Size * 0.05)
-  $baseY = [float]($Size * 0.88)
-  $totalW = [float](3 * $barW + 2 * $gap)
+  $barW = [float]($Size * 0.13)
+  $gap = [float]($Size * 0.06)
+  $baseY = [float]($Size * 0.78)
+  $totalW = [float](4 * $barW + 3 * $gap)
   $startX = [float](($Size - $totalW) / 2)
-  $heights = @([float]($Size * 0.16), [float]($Size * 0.30), [float]($Size * 0.22))
-  for ($i = 0; $i -lt 3; $i++) {
+  $heights = @([float]($Size * 0.18), [float]($Size * 0.34), [float]($Size * 0.26), [float]($Size * 0.46))
+  for ($i = 0; $i -lt $heights.Count; $i++) {
     $barX = [float]($startX + $i * ($barW + $gap))
     $barY = [float]($baseY - $heights[$i])
     $barRect = [System.Drawing.RectangleF]::new($barX, $barY, $barW, $heights[$i])
     $g.FillRectangle($barBrush, $barRect)
   }
+  $lineBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 255, 255, 255))
+  $lineH = [float][math]::Max(1.0, $Size * 0.035)
+  $g.FillRectangle($lineBrush, $startX, $baseY, $totalW, $lineH)
+  $lineBrush.Dispose()
   $barBrush.Dispose()
   $gradient.Dispose()
   $path.Dispose()

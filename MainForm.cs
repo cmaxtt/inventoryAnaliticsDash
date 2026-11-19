@@ -18,6 +18,15 @@ public partial class MainForm : Form
     private CancellationTokenSource? _refreshCts;
     private bool _requiresConfigurationUi;
 
+    /// <summary>Per-user storage for the refresh payload. Never written into the install directory.</summary>
+    private readonly string _payloadDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "InventoryDashboard", "payload");
+    private readonly string _webViewProfileDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "InventoryDashboard", "webview2");
+    private string _payloadPath => Path.Combine(_payloadDirectory, "data.json");
+
     public MainForm(
         AppConfig config,
         InventoryService service,
@@ -29,7 +38,7 @@ public partial class MainForm : Form
         _configResolver = configResolver;
         _logger = logger;
 
-        Text = "Park View Drugs — Inventory Analytics";
+        Text = "Inventory Analytics Dashboard";
         WindowState = FormWindowState.Maximized;
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = System.Drawing.Color.FromArgb(6, 29, 59);
@@ -60,16 +69,62 @@ public partial class MainForm : Form
             _requiresConfigurationUi = true;
         }
 
-        await _webView.EnsureCoreWebView2Async(null);
+        // The WebView2 Evergreen runtime is a separate install. Check it before initialisation so a
+        // missing runtime produces an actionable message instead of an unhandled exception.
+        try
+        {
+            _ = CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "The WebView2 Evergreen runtime is not installed.");
+            MessageBox.Show(
+                "The Microsoft Edge WebView2 Runtime is required but was not found on this workstation.\n\n" +
+                "Install it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and start the dashboard again.",
+                "Inventory Analytics Dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Close();
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(_payloadDirectory);
+            // Keep the browser profile in per-user storage too: WebView2's default profile folder
+            // sits beside the executable, which is not writable under Program Files and would leave
+            // cache data inside the installation.
+            Directory.CreateDirectory(_webViewProfileDirectory);
+            var environment = await CoreWebView2Environment.CreateAsync(null, _webViewProfileDirectory);
+            await _webView.EnsureCoreWebView2Async(environment);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "WebView2 could not be initialised.");
+            MessageBox.Show("The embedded browser could not start: " + ex.Message,
+                "Inventory Analytics Dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void OnCoreInit(object? sender, CoreWebView2InitializationCompletedEventArgs e)
     {
         if (e.IsSuccess)
         {
-            _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-            _webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            var settings = _webView.CoreWebView2.Settings;
+            settings.AreDefaultContextMenusEnabled = false;
+            settings.IsStatusBarEnabled = false;
+            // No developer tools: the page holds live cost/price data and the settings dialog is in
+            // the same document tree, so the inspector must not be reachable from the keyboard.
+            settings.AreDevToolsEnabled = false;
+            settings.AreBrowserAcceleratorKeysEnabled = false;
+            settings.IsPasswordAutosaveEnabled = false;
+            settings.IsGeneralAutofillEnabled = false;
             _webView.CoreWebView2.WebMessageReceived += OnWebMessage;
+
+            // The dashboard payload (multi-megabyte) is served from per-user storage rather than
+            // written next to the executable, so a read-only or all-users install still works.
+            // It needs its own reserved host because WebView2's virtual-host mapping handles the
+            // request itself — a WebResourceRequested handler never sees those URLS.
+            _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                "payload.local", _payloadDirectory, CoreWebView2HostResourceAccessKind.Allow);
 
             // Serve the embedded wwwroot via a reserved virtual host.
             var www = Path.Combine(AppContext.BaseDirectory, "wwwroot");
@@ -80,10 +135,12 @@ public partial class MainForm : Form
         else
         {
             MessageBox.Show("WebView2 failed to initialize: " + e.InitializationException?.Message,
-                "Inventory Dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Inventory Analytics Dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
+    /// <summary>Serves the refresh payload from <c>%LOCALAPPDATA%</c> on its own reserved host, so the
+    /// dashboard can read it without writing anything into the install directory.</summary>
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         // Frontend sends JSON: { "cmd": "load" } or { "cmd":"refresh" } via window.chrome.webview.postMessage(JSON.stringify(...)).
@@ -117,7 +174,24 @@ public partial class MainForm : Form
                         Database = _config.Connection.Database,
                         IntegratedSecurity = _config.Connection.IntegratedSecurity,
                         Username = _config.Connection.IntegratedSecurity ? "" : _config.Connection.User,
-                        Password = _config.Connection.IntegratedSecurity ? "" : _config.Connection.Password,
+                        // The stored password is never sent to the page. Leaving the field blank means
+                        // "keep the stored password" on both test and save.
+                        Authentication = _config.Connection.IntegratedSecurity
+                            ? "Windows integrated security"
+                            : $"SQL account: {_config.Connection.User}"
+                    });
+                    break;
+                case "get-diagnostics":
+                    PostHostMessage("diagnostics", new
+                    {
+                        Version = typeof(MainForm).Assembly.GetName().Version?.ToString() ?? "unknown",
+                        ConfigPath = string.IsNullOrWhiteSpace(_config.ConfigPath) ? "(none found)" : _config.ConfigPath,
+                        LogDirectory = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "InventoryDashboard", "logs"),
+                        PayloadPath = _payloadPath,
+                        Server = _config.Connection.Server,
+                        Database = _config.Connection.Database,
                         Authentication = _config.Connection.IntegratedSecurity
                             ? "Windows integrated security"
                             : $"SQL account: {_config.Connection.User}"
@@ -175,9 +249,11 @@ public partial class MainForm : Form
                     break;
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // ignore malformed messages
+            // A malformed or unrecognised message is a UI bug, not a crash: log it so the failure
+            // leaves a trace instead of disappearing.
+            _logger.LogWarning(ex, "Unreadable WebView message was ignored.");
         }
     }
 
@@ -348,13 +424,15 @@ public partial class MainForm : Form
     /// <summary>
     /// Delivers the full dashboard payload to the frontend losslessly. WebView2 silently drops
     /// multi-MB messages on <c>PostWebMessageAsJson</c>, so the payload is written atomically to
-    /// <c>wwwroot/data.json</c> and the frontend fetches it. Small command/control messages
-    /// (connection settings/test/save results) still use the web-message channel.
+    /// per-user storage and the frontend fetches it from the reserved <c>/payload/</c> origin
+    /// (see <see cref="OnWebResourceRequested"/>). Small command/control messages (connection
+    /// settings/test/save results) still use the web-message channel.
     /// </summary>
     private async Task PostPayloadAsync(DashboardPayload payload)
     {
         if (_webView?.CoreWebView2 == null) return;
-        var jsonPath = Path.Combine(AppContext.BaseDirectory, "wwwroot", "data.json");
+        Directory.CreateDirectory(_payloadDirectory);
+        var jsonPath = _payloadPath;
         var temporaryPath = jsonPath + ".tmp";
         await File.WriteAllTextAsync(temporaryPath, JsonSerializer.Serialize(payload));
         File.Move(temporaryPath, jsonPath, true);

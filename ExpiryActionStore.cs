@@ -35,9 +35,14 @@ public sealed class LocalExpiryActionStore : IExpiryActionStore
             var rows = await ReadAsync(cancellationToken);
             var annotation = new ExpiryActionAnnotation
             {
-                Server = server.Trim(), Database = database.Trim(), RecordID = input.RecordID,
-                Status = NormalizeStatus(input.Status), Owner = input.Owner.Trim(),
-                DueDate = input.DueDate?.Date, Notes = input.Notes.Trim(), UpdatedAt = DateTime.Now
+                Server = server.Trim(),
+                Database = database.Trim(),
+                RecordID = input.RecordID,
+                Status = NormalizeStatus(input.Status),
+                Owner = input.Owner.Trim(),
+                DueDate = input.DueDate?.Date,
+                Notes = input.Notes.Trim(),
+                UpdatedAt = DateTime.Now
             };
             var index = rows.FindIndex(x => SameTarget(x, server, database) && x.RecordID == input.RecordID);
             if (index >= 0) rows[index] = annotation; else rows.Add(annotation);
@@ -67,6 +72,9 @@ public sealed class LocalExpiryActionStore : IExpiryActionStore
 
     private static string NormalizeStatus(string value) => value.Trim().ToUpperInvariant() switch
     {
-        "IN_PROGRESS" => "IN_PROGRESS", "RESOLVED" => "RESOLVED", "DEFERRED" => "DEFERRED", _ => "OPEN"
+        "IN_PROGRESS" => "IN_PROGRESS",
+        "RESOLVED" => "RESOLVED",
+        "DEFERRED" => "DEFERRED",
+        _ => "OPEN"
     };
 }

@@ -27,6 +27,16 @@ static class Program
 
         try
         {
+            // A second instance would race the first one's local workpaper files
+            // (%LOCALAPPDATA%\InventoryDashboard\*.json). Refuse to start instead of corrupting them.
+            using var instance = new Mutex(initiallyOwned: true, @"Local\InventoryDashboard.SingleInstance", out var isFirst);
+            if (!isFirst)
+            {
+                MessageBox.Show("The Inventory Analytics Dashboard is already running on this workstation.",
+                    "Inventory Analytics Dashboard", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
             var builder = Host.CreateApplicationBuilder();
             builder.Services.AddSerilog(Log.Logger);
 

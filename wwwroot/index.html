@@ -4,15 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d1b2a">
-  <title>Park View Drugs — Inventory &amp; Sales Intelligence</title>
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://payload.local blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Inventory &amp; Sales Intelligence</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">PV</div>
-        <div><strong>Park View Drugs</strong><span>Inventory &amp; Sales Intelligence</span></div>
+        <div><strong>Inventory Analytics</strong><span>Inventory &amp; Sales Intelligence</span></div>
       </div>
       <nav aria-label="Report sections">
         <button class="nav-item active" data-view="overview"><span>01</span>Executive overview</button>
@@ -206,6 +207,7 @@
               <label><span class="sr-only">Search products</span><input id="reorderSearch" type="search" placeholder="Search code or product"></label>
               <label><span class="sr-only">Filter by department</span><select id="reorderDepartment"><option value="">All departments</option></select></label>
               <label><span class="sr-only">Filter by ABC</span><select id="reorderAbc"><option value="">All ABC classes</option><option value="A">Class A only</option><option value="B">Class B only</option><option value="C">Class C only</option></select></label>
+              <label><span class="sr-only">Filter by action</span><select id="reorderAction"><option value="">All actions</option><option value="ORDER_NOW">Order now</option><option value="ORDER_SOON">Order soon</option><option value="BELOW_MINIMUM">Below POS minimum</option><option value="RECONCILE_NEGATIVE">Reconcile negative</option><option value="NO_DEMAND">No demand</option><option value="COVERED">Covered</option></select></label>
             </div>
           </div>
           <p class="method-note">Combines POS minimum-stock thresholds with actual daily sales run-rates to recommend purchase quantities.</p>
@@ -213,7 +215,7 @@
             <table id="reorderTable" class="data-table">
               <thead>
                 <tr>
-                  <th data-sort="VelocityStatus" class="sortable">Urgency</th>
+                  <th data-sort="ReplenishmentPriority" class="sortable">Urgency</th>
                   <th data-sort="AbcClass" class="sortable">ABC</th>
                   <th data-sort="ProductCode" class="sortable">Code</th>
                   <th data-sort="ProductName" class="sortable">Product</th>
@@ -265,15 +267,15 @@
         <article class="panel table-panel print-sheet" id="poPrintArea">
           <div class="print-header po-print-header">
             <div class="print-brand">
-              <strong>PARK VIEW DRUGS</strong>
+              <strong id="poPrintOrgName" hidden></strong>
               <span>OFFICIAL PURCHASE ORDER</span>
             </div>
             <div class="po-meta-box">
               <div class="po-meta-col">
                 <div><strong>BUYER / DELIVERY:</strong></div>
-                <div>Park View Drugs Ltd.</div>
-                <div>Esperance Main Road, Trinidad</div>
-                <div>Tel: (868) 652-3784</div>
+                <div id="poPrintBuyerName"></div>
+                <div id="poPrintBuyerAddress"></div>
+                <div id="poPrintBuyerPhone"></div>
               </div>
               <div class="po-meta-col">
                 <div><strong>SUPPLIER / VENDOR:</strong></div>
@@ -512,12 +514,13 @@
             <label><span>Focus queue:</span><select id="countFocus"><option value="all">Entire Department</option><option value="negative">Negative Stock (Reconcile)</option><option value="classA">Class A Top Value SKUs</option><option value="deadstock">Dead Stock Items</option><option value="reorder">Low Stock Items</option></select></label>
             <label class="checkbox-label"><input type="checkbox" id="countBlindMode" checked><span>Blind count (hide system QOH for auditors)</span></label>
           </div>
+          <p id="countSheetNotice" class="inline-callout warning" hidden></p>
         </div>
 
         <article class="panel table-panel print-sheet" id="countSheetPrintArea">
           <div class="print-header">
             <div class="print-brand">
-              <strong>PARK VIEW DRUGS</strong>
+              <strong id="countPrintOrgName" hidden></strong>
               <span>PHYSICAL CYCLE COUNT AUDIT SHEET</span>
             </div>
             <div class="print-meta-grid">
@@ -551,7 +554,7 @@
       </section>
 
       <footer class="report-footer no-print">
-        Park View Drugs Analytics • Active Inclusions: Exclude Inactive, Exclude ItemClass 4 • VAT-Exclusive Base Unit Valuation.
+        Inventory Analytics • Active Inclusions: Exclude Inactive, Exclude ItemClass 4 • VAT-Exclusive Base Unit Valuation.
       </footer>
     </main>
   </div>
@@ -597,6 +600,17 @@
             <button id="testConnectionBtn" type="button" class="button secondary">Test connection</button>
             <button id="saveSettingsBtn" type="submit" class="button primary" disabled>Save and refresh</button>
           </div>
+        </section>
+
+        <section class="settings-section" aria-labelledby="diagnosticsSectionTitle">
+          <div class="settings-section-heading"><span class="step-badge">i</span><div><h3 id="diagnosticsSectionTitle">Diagnostics</h3><p>Quote these details when requesting support; the file paths are on this workstation.</p></div></div>
+          <dl class="diagnostics-list">
+            <div><dt>Version</dt><dd id="diagVersion">—</dd></div>
+            <div><dt>Active target</dt><dd id="diagTarget">—</dd></div>
+            <div><dt>Configuration file</dt><dd id="diagConfigPath">—</dd></div>
+            <div><dt>Log folder</dt><dd id="diagLogDirectory">—</dd></div>
+            <div><dt>Data cache</dt><dd id="diagPayloadPath">—</dd></div>
+          </dl>
         </section>
       </form>
     </section>

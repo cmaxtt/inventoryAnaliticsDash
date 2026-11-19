@@ -11,11 +11,13 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>1.1.0</Version>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <FileVersion>1.1.0.0</FileVersion>
-    <Authors>Park View Drugs</Authors>
-    <Product>Park View Drugs Inventory Dashboard</Product>
+    <!-- One UI language; the SqlClient/Azure satellite resource folders are dead weight here. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Version>1.2.0</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
+    <Authors>Inventory Analytics</Authors>
+    <Product>Inventory Analytics Dashboard</Product>
     <Description>Read-only inventory analytics dashboard (valuation, replenishment, exceptions) against the store POS database.</Description>
   </PropertyGroup>
 
@@ -29,7 +31,11 @@
 
   <ItemGroup>
     <Content Include="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The generated dashboard payload belongs to %LOCALAPPDATA%, never to the shipped assets. -->
+    <Content Remove="wwwroot\data.json" />
+    <!-- Ship the template only. Copying appsettings.json would package the operator's live
+         database credential into every build and publish folder. -->
+    <None Include="appsettings.example.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The test project lives in a subdirectory; keep its sources and build output
@@ -39,6 +45,15 @@
     <None Remove="InventoryDashboard.Tests\**" />
     <Content Remove="InventoryDashboard.Tests\**" />
     <EmbeddedResource Remove="InventoryDashboard.Tests\**" />
+  </ItemGroup>
+
+  <!-- Pharmacy\ is a separate application with its own project file (its sources and wwwroot
+       would otherwise be globbed into this one). -->
+  <ItemGroup>
+    <Compile Remove="Pharmacy\**" />
+    <None Remove="Pharmacy\**" />
+    <Content Remove="Pharmacy\**" />
+    <EmbeddedResource Remove="Pharmacy\**" />
   </ItemGroup>
 
   <!-- This is a WinForms-only application; prevent the WebView2 package's WPF assembly

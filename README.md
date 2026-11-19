@@ -1,6 +1,6 @@
-# Park View Drugs — Inventory Analytics Dashboard
+# Inventory Analytics Dashboard
 
-Windows desktop inventory and supply-chain intelligence for Park View Drugs, Esperance, Trinidad. The dashboard combines live, read-only POS data with local planning workpapers for replenishment, purchasing, expiry follow-up, and exception governance.
+Windows desktop inventory and supply-chain intelligence for a retail pharmacy POS. The dashboard combines live, read-only POS data with local planning workpapers for replenishment, purchasing, expiry follow-up, and exception governance.
 
 > The application currently reads the POS database but does not write purchase orders, receipts, inventory quantities, product master data, vendor data, or expiry records back to POS.
 
@@ -9,7 +9,7 @@ Windows desktop inventory and supply-chain intelligence for Park View Drugs, Esp
 ### Executive Overview
 
 - Inventory cost and retail value
-- Potential gross margin
+- Potential gross margin, shown as margin on retail value so it is directly comparable with the realized sales margin, with the markup on cost in the card detail
 - Recent sales and sold-unit KPIs
 - Stock availability and risk summaries
 - Management action brief
@@ -28,6 +28,8 @@ Department-level inventory valuation, sales volume, profit, and interactive prod
 ### Replenishment Plan
 
 Demand-aware reorder recommendations using current on-hand inventory, open-order quantities, recent demand, minimum-stock information, lead-time assumptions, safety stock, target cover, projected stock-out date, recommended quantity, and estimated order cost.
+
+The queue is ranked by urgency (`RECONCILE_NEGATIVE`, `ORDER_NOW`, `ORDER_SOON`, `BELOW_MINIMUM`, then rows that are simply short of target cover) and the action column can be filtered, so a queue that covers most of the catalogue can still be worked top-down. Investment and retail opportunity totals use the recommended quantities shown in the plan, and the Replenishment capital KPI uses the same basis.
 
 Items locally classified as `DISCONTINUED` or `DO_NOT_REORDER` are excluded from the reorder queue.
 
@@ -86,7 +88,7 @@ Expiry follow-up annotations are local and do not modify POS expiry or inventory
 
 ### Inventory Exceptions and Cycle Count
 
-Exception queues support local ownership and reason annotations. The cycle-count view provides a print-ready audit sheet with department and risk filters, optional blind-count mode, and physical count fields.
+Exception queues support local ownership and reason annotations. The cycle-count view provides a print-ready audit sheet with department and risk filters, optional blind-count mode, and physical count fields. The sheet renders up to 500 rows at a time and states the total when the selection is larger; narrow the department or focus queue to print a complete sheet.
 
 ## Architecture
 
@@ -135,7 +137,13 @@ Copy the example configuration:
 Copy-Item .\appsettings.example.json .\appsettings.json
 ```
 
-Then set the approved server, database, and authentication values. `appsettings.json` is git-ignored because it may contain a local database credential.
+Then set the approved server, database, and authentication values. The configuration lives in `%LOCALAPPDATA%\InventoryDashboard\appsettings.json` — not next to the executable — so rebuilds, repairs, and read-only installs never lose it; a file left beside an older build is adopted automatically on first start. `appsettings.json` is git-ignored because it may contain a local database credential, and it is never copied into the build or publish output (only `appsettings.example.json` ships).
+
+The database login should be a dedicated read-only account: `db_datareader` plus `VIEW DEFINITION` on each target database, and nothing else. Windows integrated security works too, but it then inherits whatever the signed-in Windows account can do — check that it is not `sysadmin` or `db_owner` before using it in production. A login whose password policy has expired cannot connect; rotate it deliberately rather than discovering it at refresh time.
+
+The optional `Reporting.StaleDataWarningDays` setting (default 3) controls when the dashboard warns that the newest sale in the database is older than expected. The header always shows the sales-data date so an old target cannot pass for a current one.
+
+The optional `Organization` section (`Name`, `Address`, `Phone`) supplies the buyer block printed on purchase orders and cycle count sheets. All three values default to blank, in which case the printed documents carry only their document title and the dashboard shows no company branding.
 
 The application also supports an `INVENTORY_DB_PASSWORD` environment variable. When the password field in the settings form is blank, the application preserves the stored password or uses that environment value for the connection test and save operation.
 
@@ -143,9 +151,22 @@ The Database Settings form:
 
 1. Validates server, database, and authentication inputs;
 2. Tests the proposed connection before saving;
-3. Shows the stored password (masked) and preserves it when the password field is blank;
-4. Saves the target locally and refreshes the dashboard after success;
-5. Never writes credentials to local snapshot files or logs.
+3. Never displays the stored password: the field starts blank and a blank value preserves it (the masked value exists only in the host process);
+4. Saves the target to the per-user configuration and refreshes the dashboard after success;
+5. Shows a diagnostics block — version, active target, configuration path, log folder, and data cache — for support calls;
+6. Never writes credentials to local snapshot files or logs.
+
+## Files the application writes
+
+Everything the application persists lives under `%LOCALAPPDATA%\InventoryDashboard\`; nothing is written into the install folder, so the app can run from a read-only location.
+
+| File | Contents |
+|---|---|
+| `appsettings.json` | Target, authentication mode, and the SQL credential when one is used |
+| `payload\data.json` | The last refresh payload served to the dashboard (rebuilt on every refresh) |
+| `snapshots.json` | One aggregate row per target per day, trimmed to 365 days |
+| `purchase-orders.json`, `expiry-actions.json`, `governance.json` | Local planning workpapers |
+| `logs\dashboard-*.log` | Refresh timings, row counts, target, and exceptions (14-day retention, no credentials) |
 
 ## Important database limitations
 
@@ -212,35 +233,58 @@ Run during development:
 dotnet run --project .\InventoryDashboard.csproj --configuration Release
 ```
 
-The current verification baseline is 84 passing tests, zero failures, and a successful JavaScript syntax check.
+The current verification baseline is 104 passing tests, zero failures, and a successful JavaScript syntax check.
 
-## Published Windows packages
+## Distribution packages
 
-### Framework-dependent package
+`tools\build-distribution.ps1` builds and verifies the release artifacts. Two packages are produced from the same source:
 
-The smaller package expects the .NET 10 Windows Desktop Runtime:
+| Package | Use when |
+|---|---|
+| `InventoryDashboard-<version>-win-x64` | The workstation already has the .NET 10 Desktop Runtime |
+| `InventoryDashboard-<version>-win-x64-selfcontained` | Recommended: self-contained single file, no .NET install needed |
 
-`dist\InventoryDashboard\InventoryDashboard.exe`
-
-### Self-contained package
-
-The recommended package includes the .NET runtime and is suitable for machines without .NET already installed:
-
-`dist\InventoryDashboard-selfcontained\InventoryDashboard.exe`
-
-Both packages include an embedded Park View Drugs application icon and a companion `InventoryDashboard.lnk` shortcut. Microsoft WebView2 Runtime is still required for the embedded browser interface.
-
-To reproduce the self-contained package:
+Both still require the Microsoft Edge WebView2 Runtime (Evergreen) — it is a separate Microsoft component and is not bundled.
 
 ```powershell
-dotnet publish .\InventoryDashboard.csproj `
-  --configuration Release `
-  --runtime win-x64 `
-  --self-contained true `
-  -p:PublishSingleFile=true `
-  -p:IncludeNativeLibrariesForSelfExtract=true `
-  --output .\dist\InventoryDashboard-selfcontained
+powershell -ExecutionPolicy Bypass -File tools\build-distribution.ps1
+powershell -ExecutionPolicy Bypass -File tools\build-distribution.ps1 -Version 1.2.1 -SkipSelfContained
 ```
+
+Output under `dist\`:
+
+- the two package folders, each with `InventoryDashboard.exe`, `wwwroot\`, `appsettings.example.json`, and `README.md`;
+- one `.zip` per package;
+- `release-<version>.json` — version, git commit, build time, per-package executable version/size/SHA-256, and prerequisites;
+- `SHA256SUMS.txt` — checksums for the archives.
+
+The script fails the build rather than ship a bad package: it refuses to package an `appsettings.json`, a generated `data.json`, or a WebView2 profile folder, and it strips symbol files. The executable is not code-signed, so Windows SmartScreen warns on first run on a new machine; publish under a trusted path or sign the exe before wide distribution.
+
+### Installing on a workstation
+
+1. Copy or unzip a package to any folder the operator can read — `Program Files` is fine, because the application writes nothing there at run time.
+2. Confirm the WebView2 Runtime is installed (the app shows an actionable message and exits if it is missing).
+3. Run `InventoryDashboard.exe`. First start opens Database Settings; the configuration is written to `%LOCALAPPDATA%\InventoryDashboard\appsettings.json`. To put a shortcut on the desktop:
+
+```powershell
+$folder = 'C:\Apps\InventoryDashboard-1.2.0-win-x64'   # wherever you installed it
+$ws = New-Object -ComObject WScript.Shell
+$sc = $ws.CreateShortcut((Join-Path $env:USERPROFILE 'Desktop\Inventory Analytics Dashboard.lnk'))
+$sc.TargetPath = (Join-Path $folder 'InventoryDashboard.exe')
+$sc.WorkingDirectory = $folder
+$sc.Description = 'Inventory Analytics Dashboard'
+$sc.Save()
+```
+4. Verify the install: the dashboard refreshes, the header shows the target and the sales-data date, and Settings → Diagnostics shows the version, config path, log folder, and data cache.
+
+### Verifying a build
+
+```powershell
+Get-FileHash .\dist\InventoryDashboard-1.2.0-win-x64.zip -Algorithm SHA256
+Get-Content .\dist\SHA256SUMS.txt
+```
+
+The hash must match `SHA256SUMS.txt`, and the version in Settings → Diagnostics must match `release-<version>.json`.
 
 ## Troubleshooting
 
@@ -281,4 +325,4 @@ Update that file when the meaning of a legacy field or workflow is confirmed. Th
 
 ## License and operational note
 
-This repository is an internal operational application for Park View Drugs. Database credentials, production connection strings, local workpapers, logs, and live POS exports must not be committed to source control.
+This repository is an internal operational application. Database credentials, production connection strings, local workpapers, logs, and live POS exports must not be committed to source control.

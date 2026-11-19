@@ -15,15 +15,15 @@ public class InventoryHealthCalculatorTests
         List<ProductRow>? stockout = null,
         List<ProductRow>? reorder = null,
         List<ProductRow>? deadStock = null) => new()
-    {
-        Kpi = kpi ?? new KpiData(),
-        Departments = departments ?? new List<DeptValue>(),
-        Products = products ?? new List<ProductRow>(),
-        NegativeStock = negative ?? new List<ProductRow>(),
-        Stockout = stockout ?? new List<ProductRow>(),
-        Reorder = reorder ?? new List<ProductRow>(),
-        DeadStock = deadStock ?? new List<ProductRow>()
-    };
+        {
+            Kpi = kpi ?? new KpiData(),
+            Departments = departments ?? new List<DeptValue>(),
+            Products = products ?? new List<ProductRow>(),
+            NegativeStock = negative ?? new List<ProductRow>(),
+            Stockout = stockout ?? new List<ProductRow>(),
+            Reorder = reorder ?? new List<ProductRow>(),
+            DeadStock = deadStock ?? new List<ProductRow>()
+        };
 
     [Fact]
     public void EmptyPayload_YieldsZeroesAndDash()
@@ -59,12 +59,14 @@ public class InventoryHealthCalculatorTests
     }
 
     [Fact]
-    public void ReorderTotals_SumSuggestedOrderCostAndRetail()
+    public void ReorderTotals_UseTheRecommendedQuantitiesThePlanDisplays()
     {
+        // The replenishment view totals RecommendedOrderQty/Cost. The summary tiles must use the
+        // same basis or the "Replenishment capital" KPI contradicts the plan it summarises.
         var payload = Payload(reorder: new List<ProductRow>
         {
-            new() { SuggestedOrderCost = 100m, SuggestedRetailValue = 160m },
-            new() { SuggestedOrderCost = 50m, SuggestedRetailValue = 90m }
+            new() { RecommendedOrderCost = 100m, RecommendedOrderQty = 2, UnitRetail = 80m, SuggestedOrderCost = 900m, SuggestedRetailValue = 900m },
+            new() { RecommendedOrderCost = 50m, RecommendedOrderQty = 3, UnitRetail = 30m, SuggestedOrderCost = 1m, SuggestedRetailValue = 1m }
         });
 
         var h = InventoryHealthCalculator.Build(payload);
@@ -72,6 +74,25 @@ public class InventoryHealthCalculatorTests
         Assert.Equal(2, h.ReorderItemCount);
         Assert.Equal(150m, h.ReorderInvestment);
         Assert.Equal(250m, h.SuggestedRetailValue);
+    }
+
+    [Fact]
+    public void MarginOnRetailPct_IsComparableWithRealizedSalesMargin()
+    {
+        var payload = Payload(kpi: new KpiData { CostValue = 100m, RetailValue = 200m, GrossMargin = 100m });
+
+        var h = InventoryHealthCalculator.Build(payload);
+
+        Assert.Equal(0.5m, h.MarginOnRetailPct);
+        Assert.Equal(1m, h.GrossMarginPct); // markup on cost stays available
+    }
+
+    [Fact]
+    public void MarginOnRetailPct_ZeroRetail_IsZero()
+    {
+        var payload = Payload(kpi: new KpiData { RetailValue = 0m, GrossMargin = 50m });
+
+        Assert.Equal(0m, InventoryHealthCalculator.Build(payload).MarginOnRetailPct);
     }
 
     [Fact]
@@ -241,6 +262,27 @@ public class InventoryHealthCalculatorTests
         Assert.Equal(0, products[0].RecommendedOrderQty);
         Assert.Null(products[0].ProjectedStockoutDate);
         Assert.Equal("NO_DEMAND", products[0].ReplenishmentAction);
+    }
+
+    [Fact]
+    public void ApplyReplenishmentRisk_RanksTheQueueByUrgency()
+    {
+        // The queue is thousands of rows; without a rank it can only be sorted by money.
+        var products = new List<ProductRow>
+        {
+            new() { ProductCode = 1, QOH = -4, UnitsSold30 = 0 },          // data error
+            new() { ProductCode = 2, QOH = 0, UnitsSold30 = 300 },          // out of stock, real demand
+            new() { ProductCode = 3, QOH = 1000, UnitsSold30 = 30 }         // ~3 years of cover
+        };
+
+        InventoryHealthCalculator.ApplyAbcAndVelocity(products);
+        InventoryHealthCalculator.ApplyReplenishmentRisk(products, 7, 7, 30, new DateTime(2026, 8, 17));
+
+        Assert.Equal("RECONCILE_NEGATIVE", products[0].ReplenishmentAction);
+        Assert.Equal("ORDER_NOW", products[1].ReplenishmentAction);
+        Assert.True(products[0].ReplenishmentPriority < products[1].ReplenishmentPriority);
+        Assert.True(products[1].ReplenishmentPriority < products[2].ReplenishmentPriority);
+        Assert.Equal("COVERED", products[2].ReplenishmentAction);
     }
 
     [Fact]
