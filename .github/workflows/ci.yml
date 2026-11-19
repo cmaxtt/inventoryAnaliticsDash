@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-test-verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore
+        run: dotnet restore .\InventoryDashboard.slnx
+
+      - name: Build (Release, warnings are errors)
+        run: dotnet build .\InventoryDashboard.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test .\InventoryDashboard.slnx --configuration Release --no-build --no-restore
+
+      - name: Verify formatting
+        run: dotnet format .\InventoryDashboard.slnx whitespace --verify-no-changes --no-restore
+
+      - name: Verify frontend syntax
+        run: node --check .\wwwroot\app.js
+
+      - name: Verify no published configuration is committed
+        shell: pwsh
+        run: |
+          if (Test-Path .\appsettings.json) { throw "appsettings.json must not be committed (it can hold a database credential)." }
+
+  package:
+    # Distribution artifacts are built on demand or for a version tag, not on every push.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    needs: build-test-verify
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build distribution packages
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\tools\build-distribution.ps1
+
+      - name: Upload distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: inventory-dashboard-distribution
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+            dist/release-*.json
